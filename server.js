@@ -442,6 +442,129 @@ app.get(
   }
 );
 
+
+// ==========================================
+// UPDATE BOOKING - ADMIN ONLY
+// ==========================================
+
+app.put(
+  "/api/admin/bookings/:id",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      if (!mongoose.isValidObjectId(id)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid booking ID."
+        });
+      }
+
+      const allowedFields = [
+        "clientName",
+        "phoneNumber",
+        "daysOfStay",
+        "paymentMethod",
+        "amountPaid",
+        "roomBooked",
+        "arrivalDate",
+        "timeIn",
+        "timeOfDeparture",
+        "departureDate",
+        "status"
+      ];
+
+      const updates = {};
+
+      for (const field of allowedFields) {
+        if (req.body[field] !== undefined) {
+          updates[field] = req.body[field];
+        }
+      }
+
+      // Validate numeric fields
+      for (const field of ["daysOfStay", "amountPaid"]) {
+        if (updates[field] !== undefined) {
+          const value = Number(updates[field]);
+
+          if (!Number.isFinite(value) || value < 0) {
+            return res.status(400).json({
+              success: false,
+              message: `Invalid ${field}.`
+            });
+          }
+
+          updates[field] = value;
+        }
+      }
+
+      // Validate dates
+      for (const field of ["arrivalDate", "departureDate"]) {
+        if (updates[field] !== undefined) {
+          const date = new Date(updates[field]);
+
+          if (Number.isNaN(date.getTime())) {
+            return res.status(400).json({
+              success: false,
+              message: `Invalid ${field}.`
+            });
+          }
+
+          updates[field] = date;
+        }
+      }
+
+      // Only allow statuses supported by your Booking model
+      if (
+        updates.status !== undefined &&
+        !["booked", "available"].includes(updates.status)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid booking status."
+        });
+      }
+
+      if (Object.keys(updates).length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "No valid booking details provided."
+        });
+      }
+
+      const updatedBooking = await Booking.findByIdAndUpdate(
+        id,
+        { $set: updates },
+        { new: true, runValidators: true }
+      );
+
+      if (!updatedBooking) {
+        return res.status(404).json({
+          success: false,
+          message: "Booking not found."
+        });
+      }
+
+      res.status(200).json({
+        success: true,
+        message: "Booking updated successfully.",
+        booking: updatedBooking
+      });
+
+    } catch (error) {
+      console.error("Update booking error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to update booking."
+      });
+    }
+  }
+);
+
+
 // ==========================================
 // 404 HANDLER
 // ==========================================
