@@ -188,7 +188,7 @@ app.get("/api/bookings/search", authenticateJWT, async (req, res) => {
         $regex: clientName.trim(),
         $options: "i"
       }
-    }).sort({ createdAt: -1 });
+    }).sort({ _id: -1 });
 
     res.json(results);
 
@@ -563,6 +563,35 @@ app.put(
     }
   }
 );
+
+// Validate arrival and departure date relationship
+const existingBooking = await Booking.findById(id);
+
+if (!existingBooking) {
+  return res.status(404).json({
+    success: false,
+    message: "Booking not found."
+  });
+}
+
+const arrivalDate = updates.arrivalDate !== undefined
+  ? updates.arrivalDate
+  : existingBooking.arrivalDate;
+
+const departureDate = updates.departureDate !== undefined
+  ? updates.departureDate
+  : existingBooking.departureDate;
+
+if (
+  arrivalDate &&
+  departureDate &&
+  departureDate < arrivalDate
+) {
+  return res.status(400).json({
+    success: false,
+    message: "Departure date cannot be before arrival date."
+  });
+}
 
 
 // ==========================================
