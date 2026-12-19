@@ -335,17 +335,6 @@ app.post("/api/expenses", authenticateJWT, async (req, res) => {
 });
 
 // ==========================================
-// 404 HANDLER
-// ==========================================
-
-app.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    message: `Route not found: ${req.method} ${req.originalUrl}`
-  });
-});
-
-// ==========================================
 // ADMIN DASHBOARD STATISTICS
 // ==========================================
 
@@ -452,6 +441,18 @@ app.get(
     }
   }
 );
+
+// ==========================================
+// 404 HANDLER
+// ==========================================
+
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route not found: ${req.method} ${req.originalUrl}`
+  });
+});
+
 
 
 // ==========================================
