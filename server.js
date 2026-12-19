@@ -1,15 +1,24 @@
+
+// ==========================================
+// RG BOOKING INTERNAL - MAIN SERVER
+// ==========================================
+
+// CONFIGURATION
 require("dotenv").config();
+
 const express = require("express");
 const cors = require("cors");
 const mongoose = require("mongoose");
 const cookieParser = require("cookie-parser");
 const path = require("path");
+const jwt = require("jsonwebtoken");
 
-// Routes
+// ROUTES
 const authRoutes = require("./routes/auth");
-const userRoutes = require("./routes/user");
+const userRoutes = require("./routes/userRoutes");
 
-// Models (optional for protected routes)
+// MODELS
+const User = require("./models/User");
 const Booking = require("./models/booking");
 const Food = require("./models/food");
 const Drink = require("./models/drink");
@@ -18,6 +27,10 @@ const Expense = require("./models/expense");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// ==========================================
+// MIDDLEWARE
+// ==========================================
 
 app.use(cors({
   origin: [
@@ -31,159 +44,317 @@ app.use(cors({
 }));
 
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+
+// STATIC FILES
 app.use("/admin", express.static(path.join(__dirname, "../admin")));
+app.use(express.static(path.join(__dirname, "public")));
 
-// -------------------------
-app.use("/api/auth", authRoutes);
-app.use("/api/user", userRoutes);
-
-// 👇 ADD THIS
-app.get("/", (req, res) => {
-  res.status(200).send("✅ RG Backend is running");
-});
-
-// MongoDB Atlas Connection
-// -------------------------
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => console.log("✅ Connected to MongoDB Atlas"))
-  .catch(err => console.error("❌ MongoDB connection error:", err));
-
-// -------------------------
-// JWT Middleware
-// -------------------------
-const jwt = require("jsonwebtoken");
-const User = require("./models/User");
+// ==========================================
+// JWT AUTHENTICATION
+// ==========================================
 
 const authenticateJWT = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
+
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return res.status(401).json({ error: "No token provided" });
+      return res.status(401).json({
+        success: false,
+        message: "No authentication token provided."
+      });
     }
 
     const token = authHeader.split(" ")[1];
+
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     const user = await User.findById(decoded.userId);
-    if (!user) return res.status(404).json({ error: "User not found" });
 
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found."
+      });
+    }
 
-    const requireAdmin = (req, res, next) => {
-  if (req.userRole !== "admin") {
+    req.userId = user._id;
+    req.userRole = user.role || "staff";
+    req.isAdmin = user.role === "admin";
+
+    next();
+
+  } catch (error) {
+    console.error("JWT authentication error:", error);
+
+    return res.status(401).json({
+      success: false,
+      message: "Invalid or expired authentication token."
+    });
+  }
+};
+
+// ==========================================
+// ADMIN AUTHORIZATION
+// ==========================================
+
+const requireAdmin = (req, res, next) => {
+  if (!req.isAdmin) {
     return res.status(403).json({
-      error: "Admin access required"
+      success: false,
+      message: "Admin access required."
     });
   }
 
   next();
 };
 
-req.userId = user._id;
-req.userRole = user.role || "staff";
-req.isAdmin = user.role === "admin";
-next();
-  } catch (err) {
-    console.error("JWT auth error:", err);
-    res.status(401).json({ error: "Invalid or expired token" });
-  }
-};
+// ==========================================
+// PUBLIC ROUTES
+// ==========================================
 
+// Authentication routes: login, signup, etc.
+app.use("/api/auth", authRoutes);
 
-// -------------------------
-// Protected Routes Example
-// -------------------------
+// Backend health check
+app.get("/", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "RG Booking Internal Backend is running."
+  });
+});
 
-// POST - Booking
+// ==========================================
+// USER ROUTES
+// ==========================================
+
+// All user routes require a valid JWT.
+// Individual handlers must also enforce account ownership.
+app.use("/api/user", authenticateJWT, userRoutes);
+
+// ==========================================
+// BOOKING ROUTES
+// ==========================================
+
+// CREATE BOOKING
 app.post("/api/bookings", authenticateJWT, async (req, res) => {
   try {
-    const booking = new Booking({ ...req.body, userId: req.userId });
+    const booking = new Booking({
+      ...req.body,
+      userId: req.userId
+    });
+
     const savedBooking = await booking.save();
-    await User.findByIdAndUpdate(req.userId, { $push: { bookings: savedBooking._id } });
-    res.status(201).json({ message: "Booking saved", bookingId: savedBooking._id });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Failed to save booking" });
+
+    await User.findByIdAndUpdate(req.userId, {
+      $push: { bookings: savedBooking._id }
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Booking saved.",
+      bookingId: savedBooking._id
+    });
+
+  } catch (error) {
+    console.error("Booking error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to save booking."
+    });
   }
 });
 
-// POST - Food
-app.post("/api/foods", authenticateJWT, async (req, res) => {
-  try {
-    const food = new Food({ ...req.body, userId: req.userId });
-    const savedFood = await food.save();
-    await User.findByIdAndUpdate(req.userId, { $push: { foods: savedFood._id } });
-    res.status(201).json({ message: "Food saved", foodId: savedFood._id });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Failed to save food" });
-  }
-});
-
-// POST - Drink
-app.post("/api/drinks", authenticateJWT, async (req, res) => {
-  try {
-    const drink = new Drink({ ...req.body, userId: req.userId });
-    const savedDrink = await drink.save();
-    await User.findByIdAndUpdate(req.userId, { $push: { drinks: savedDrink._id } });
-    res.status(201).json({ message: "Drink saved", drinkId: savedDrink._id });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Failed to save drink" });
-  }
-});
-
-// POST - Shop Item
-app.post("/api/shop", authenticateJWT, async (req, res) => {
-  try {
-    const shopItem = new ShopItem({ ...req.body, userId: req.userId });
-    const savedShopItem = await shopItem.save();
-    await User.findByIdAndUpdate(req.userId, { $push: { shopItems: savedShopItem._id } });
-    res.status(201).json({ message: "Shop item saved", shopItemId: savedShopItem._id });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Failed to save shop item" });
-  }
-});
-
-// POST - Expense
-app.post("/api/expenses", authenticateJWT, async (req, res) => {
-  try {
-    const expense = new Expense({ ...req.body, userId: req.userId });
-    const savedExpense = await expense.save();
-    await User.findByIdAndUpdate(req.userId, { $push: { expenses: savedExpense._id } });
-    res.status(201).json({ message: "Expense saved", expenseId: savedExpense._id });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Failed to save expense" });
-  }
-});
-
+// SEARCH BOOKINGS
 app.get("/api/bookings/search", authenticateJWT, async (req, res) => {
-  const { clientName = "" } = req.query;
-
-  if (!clientName.trim()) {
-    return res.status(400).json({ error: "Client name required" });
-  }
-
   try {
+    const { clientName = "" } = req.query;
+
+    if (!clientName.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Client name required."
+      });
+    }
+
     const results = await Booking.find({
-      userId: req.userId, // ✅ important
-      clientName: { $regex: clientName.trim(), $options: "i" },
+      userId: req.userId,
+      clientName: {
+        $regex: clientName.trim(),
+        $options: "i"
+      }
     }).sort({ createdAt: -1 });
 
     res.json(results);
-  } catch (err) {
-    console.error("Search bookings error:", err);
-    res.status(500).json({ error: "Server error" });
+
+  } catch (error) {
+    console.error("Search bookings error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Server error."
+    });
   }
 });
 
+// ==========================================
+// FOOD ROUTES
+// ==========================================
 
-// -------------------------
-// Serve static frontend
-// -------------------------
-app.use(express.static("public"));
+app.post("/api/foods", authenticateJWT, async (req, res) => {
+  try {
+    const food = new Food({
+      ...req.body,
+      userId: req.userId
+    });
 
-// Start server
-app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+    const savedFood = await food.save();
+
+    await User.findByIdAndUpdate(req.userId, {
+      $push: { foods: savedFood._id }
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Food saved.",
+      foodId: savedFood._id
+    });
+
+  } catch (error) {
+    console.error("Food error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to save food."
+    });
+  }
+});
+
+// ==========================================
+// DRINK ROUTES
+// ==========================================
+
+app.post("/api/drinks", authenticateJWT, async (req, res) => {
+  try {
+    const drink = new Drink({
+      ...req.body,
+      userId: req.userId
+    });
+
+    const savedDrink = await drink.save();
+
+    await User.findByIdAndUpdate(req.userId, {
+      $push: { drinks: savedDrink._id }
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Drink saved.",
+      drinkId: savedDrink._id
+    });
+
+  } catch (error) {
+    console.error("Drink error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to save drink."
+    });
+  }
+});
+
+// ==========================================
+// SHOP ROUTES
+// ==========================================
+
+app.post("/api/shop", authenticateJWT, async (req, res) => {
+  try {
+    const shopItem = new ShopItem({
+      ...req.body,
+      userId: req.userId
+    });
+
+    const savedShopItem = await shopItem.save();
+
+    await User.findByIdAndUpdate(req.userId, {
+      $push: { shopItems: savedShopItem._id }
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Shop item saved.",
+      shopItemId: savedShopItem._id
+    });
+
+  } catch (error) {
+    console.error("Shop item error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to save shop item."
+    });
+  }
+});
+
+// ==========================================
+// EXPENSE ROUTES
+// ==========================================
+
+app.post("/api/expenses", authenticateJWT, async (req, res) => {
+  try {
+    const expense = new Expense({
+      ...req.body,
+      userId: req.userId
+    });
+
+    const savedExpense = await expense.save();
+
+    await User.findByIdAndUpdate(req.userId, {
+      $push: { expenses: savedExpense._id }
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Expense saved.",
+      expenseId: savedExpense._id
+    });
+
+  } catch (error) {
+    console.error("Expense error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to save expense."
+    });
+  }
+});
+
+// ==========================================
+// 404 HANDLER
+// ==========================================
+
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route not found: ${req.method} ${req.originalUrl}`
+  });
+});
+
+// ==========================================
+// DATABASE CONNECTION & SERVER START
+// ==========================================
+
+mongoose.connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log("✅ Connected to MongoDB Atlas");
+
+    app.listen(PORT, () => {
+      console.log(`🚀 RG Backend running on port ${PORT}`);
+    });
+  })
+  .catch(error => {
+    console.error("❌ MongoDB connection error:", error);
+    process.exit(1);
+  });
