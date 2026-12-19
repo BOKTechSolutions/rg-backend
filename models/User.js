@@ -1,3 +1,4 @@
+
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
@@ -8,6 +9,7 @@ const userSchema = new mongoose.Schema({
     required: true,
     trim: true
   },
+
   email: {
     type: String,
     required: true,
@@ -15,60 +17,74 @@ const userSchema = new mongoose.Schema({
     lowercase: true,
     trim: true
   },
+
   password: {
     type: String,
     required: true
   },
+
   phone: {
     type: String,
     default: null
   },
+
   profileImage: {
-    type: String, // base64 string or a URL to a file
-    default: ''   // optional default image path or empty
+    type: String,
+    default: ''
   },
+
+  // NEW: User role
+  role: {
+    type: String,
+    enum: ['staff', 'admin'],
+    default: 'staff'
+  },
+
   twoFactorEnabled: {
     type: Boolean,
     default: false
   },
+
   bookings: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Booking'
   }],
+
   foods: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Food'
   }],
-  shopItems: [{ // Array to hold references to ShopItem documents
+
+  shopItems: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'ShopItem'
   }],
-  expenses: [{ // Array to hold references to Expense documents
+
+  expenses: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Expense'
   }],
-  drinks: [{ // Array to hold references to Drink documents
+
+  drinks: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Drink'
   }]
 });
 
-
-
-
-// Pre-save hook to hash the password before saving to DB
+// Password hashing
 userSchema.pre('save', async function(next) {
-    if (!this.isModified('password')) return next();
-    const salt = await bcrypt.genSalt(10); // Create a salt
-    this.password = await bcrypt.hash(this.password, salt); // Hash the password
-    console.log("Password hashed for user:", this.email); // Log the password hashing event
-    next();
+  if (!this.isModified('password')) return next();
+
+  const salt = await bcrypt.genSalt(10);
+  this.password = await bcrypt.hash(this.password, salt);
+
+  console.log("Password hashed for user:", this.email);
+  next();
 });
 
-// Method to check if entered password matches the hashed one in DB
+// Password comparison
 userSchema.methods.comparePassword = async function(password) {
-    return await bcrypt.compare(password, this.password);
+  return await bcrypt.compare(password, this.password);
 };
 
-// Export the User model once
 module.exports = mongoose.model('User', userSchema);

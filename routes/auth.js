@@ -1,11 +1,13 @@
+
 const express = require("express");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const User = require("../models/User");
+
 const router = express.Router();
 
 /**
- * Helper to create JWT token for dashboard use
+ * Generate JWT token
  */
 const generateToken = (user) => {
   return jwt.sign(
@@ -13,8 +15,7 @@ const generateToken = (user) => {
       userId: user._id,
       fullName: user.fullName,
       email: user.email,
-      role: user.role,
-      issuedAt: Date.now(),
+      role: user.role || "staff",
     },
     process.env.JWT_SECRET,
     { expiresIn: "12h" }
@@ -22,82 +23,156 @@ const generateToken = (user) => {
 };
 
 /* ============================================================
-   🟢 SIGNUP (MongoDB + hashed password)
+   SIGNUP
 ============================================================ */
+
 router.post("/signup", async (req, res) => {
   const { fullName, email, password } = req.body;
 
   try {
-    // 1️⃣ Check if user already exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) return res.status(400).json({ error: "User already exists" });
+    if (!fullName || !email || !password) {
+      return res.status(400).json({
+        success: false,
+        error: "All fields are required"
+      });
+    }
 
+    const normalizedEmail = email.trim().toLowerCase();
 
-    // 3️⃣ Create MongoDB user
+    const existingUser = await User.findOne({
+      email: normalizedEmail
+    });
+
+    if (existingUser) {
+      return res.status(400).json({
+        success: false,
+        error: "User already exists"
+      });
+    }
+
+    // Public registration always creates staff accounts.
     const newUser = new User({
       fullName,
-      email,
+      email: normalizedEmail,
       password,
-      role: "staff", // default role
+      role: "staff"
     });
+
     await newUser.save();
 
-    // 4️⃣ Generate JWT token
     const token = generateToken(newUser);
 
-    res.status(201).json({
+    return res.status(201).json({
+      success: true,
       message: "User registered successfully",
       token,
       user: {
         _id: newUser._id,
         fullName: newUser.fullName,
         email: newUser.email,
-        role: newUser.role,
-      },
+        role: newUser.role
+      }
     });
+
   } catch (error) {
     console.error("Signup error:", error);
-    res.status(500).json({ error: error.message });
+
+    return res.status(500).json({
+      success: false,
+      error: "Unable to register user"
+    });
   }
 });
 
+
 /* ============================================================
-   🔵 LOGIN (MongoDB + password check)
+   LOGIN
 ============================================================ */
+
 router.post("/login", async (req, res) => {
   const { email, password, isAdmin } = req.body;
 
   try {
-    // 1️⃣ Find user
-    const user = await User.findOne({ email });
-    if (!user) return res.status(400).json({ error: "Invalid credentials" });
-
-    // 2️⃣ Verify password
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) return res.status(400).json({ error: "Invalid credentials" });
-
-    // 3️⃣ Optional admin check
-    if (isAdmin && user.role !== "admin") {
-      return res.status(403).json({ error: "Not authorized as admin" });
+    if (!email || !password) {
+      return res.status(400).json({
+        success: false,
+        error: "Email and password are required"
+      });
     }
 
-    // 4️⃣ Generate JWT token
-    const token = generateToken(user);
+    const normalizedEmail = email.trim().toLowerCase();
 
-    res.json({
+    // Find account
+    const user = await User.findOne({
+      email: normalizedEmail
+    });
+
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        error: "Invalid email or password"
+      });
+    }
+
+    // Verify password
+    const isMatch = await bcrypt.compare(
+      password,
+      user.password
+    );
+
+    if (!isMatch) {
+      return res.status(401).json({
+        success: false,
+        error: "Invalid email or password"
+      });
+    }
+
+    // Resolve role for existing accounts
+    const userRole = user.role || "staff";
+
+    console.log("ADMIN LOGIN DEBUG:", {
+  email: normalizedEmail,
+  databaseRole: user.role,
+  resolvedRole: userRole,
+  isAdmin: isAdmin,
+  isAdminType: typeof isAdmin
+});
+
+    // Admin checkbox verification
+    if (isAdmin === true && userRole !== "admin") {
+      return res.status(403).json({
+        success: false,
+        error: "Access denied. You are not authorized as an administrator."
+      });
+    }
+
+    // Generate token
+    const token = generateToken({
+      ...user.toObject(),
+      role: userRole
+    });
+
+    return res.status(200).json({
+      success: true,
       message: "Login successful",
       token,
       user: {
         _id: user._id,
         fullName: user.fullName,
         email: user.email,
-        role: user.role,
-      },
+        role: userRole
+      }
     });
+
   } catch (error) {
     console.error("Login error:", error);
-    res.status(500).json({ error: "Server error" });
+
+    return res.status(500).json({
+      success: false,
+      error: "Server error during login"
+    });
   }
 });
+
 
 module.exports = router;

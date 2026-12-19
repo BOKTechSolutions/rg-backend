@@ -20,10 +20,15 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(cors({
-  origin: ["https://royalsys.netlify.app", "http://127.0.0.1:5500"], // allow your frontend
-  credentials: true // if you want to send cookies or auth headers
+  origin: [
+    "https://royalsys.netlify.app",
+    "http://127.0.0.1:5500",
+    "http://localhost:5500"
+  ],
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"]
 }));
-app.options("*", cors()); // ✅ add this line
 
 app.use(express.json());
 app.use(cookieParser());
@@ -63,9 +68,21 @@ const authenticateJWT = async (req, res, next) => {
     const user = await User.findById(decoded.userId);
     if (!user) return res.status(404).json({ error: "User not found" });
 
-    req.userId = user._id;
-    req.isAdmin = user.isAdmin || false;
-    next();
+
+    const requireAdmin = (req, res, next) => {
+  if (req.userRole !== "admin") {
+    return res.status(403).json({
+      error: "Admin access required"
+    });
+  }
+
+  next();
+};
+
+req.userId = user._id;
+req.userRole = user.role || "staff";
+req.isAdmin = user.role === "admin";
+next();
   } catch (err) {
     console.error("JWT auth error:", err);
     res.status(401).json({ error: "Invalid or expired token" });
