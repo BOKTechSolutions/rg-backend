@@ -67,7 +67,6 @@ const authenticateJWT = async (req, res, next) => {
     }
 
     const token = authHeader.split(" ")[1];
-
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
     const user = await User.findById(decoded.userId);
@@ -99,9 +98,6 @@ const authenticateJWT = async (req, res, next) => {
 // ADMIN AUTHORIZATION
 // ==========================================
 
-
-
-
 const requireAdmin = (req, res, next) => {
   if (!req.isAdmin) {
     return res.status(403).json({
@@ -117,7 +113,7 @@ const requireAdmin = (req, res, next) => {
 // PUBLIC ROUTES
 // ==========================================
 
-// Authentication routes: login, signup, etc.
+// Authentication routes
 app.use("/api/auth", authRoutes);
 
 // Backend health check
@@ -132,8 +128,6 @@ app.get("/", (req, res) => {
 // USER ROUTES
 // ==========================================
 
-// All user routes require a valid JWT.
-// Individual handlers must also enforce account ownership.
 app.use("/api/user", authenticateJWT, userRoutes);
 
 // ==========================================
@@ -353,10 +347,8 @@ app.get(
         recentBookings
       ] = await Promise.all([
 
-        // All bookings in the system
         Booking.countDocuments(),
 
-        // Total money received
         Booking.aggregate([
           {
             $group: {
@@ -366,16 +358,12 @@ app.get(
           }
         ]),
 
-        // Bookings with booked status
         Booking.countDocuments({ status: "booked" }),
 
-        // Bookings with available status
         Booking.countDocuments({ status: "available" }),
 
-        // Staff accounts only
         User.countDocuments({ role: "staff" }),
 
-        // Latest five bookings
         Booking.find()
           .sort({ _id: -1 })
           .limit(5)
@@ -408,7 +396,7 @@ app.get(
   }
 );
 
- // ==========================================
+// ==========================================
 // GET ALL BOOKINGS - ADMIN ONLY
 // ==========================================
 
@@ -442,7 +430,6 @@ app.get(
   }
 );
 
-
 // ==========================================
 // UPDATE BOOKING - ADMIN ONLY
 // ==========================================
@@ -455,6 +442,7 @@ app.put(
     try {
       const { id } = req.params;
 
+      // Validate booking ID
       if (!mongoose.isValidObjectId(id)) {
         return res.status(400).json({
           success: false,
@@ -462,6 +450,7 @@ app.put(
         });
       }
 
+      // Fields that administrators are allowed to update
       const allowedFields = [
         "clientName",
         "phoneNumber",
@@ -516,7 +505,7 @@ app.put(
         }
       }
 
-      // Only allow statuses supported by your Booking model
+      // Validate booking status
       if (
         updates.status !== undefined &&
         !["booked", "available"].includes(updates.status)
@@ -527,6 +516,7 @@ app.put(
         });
       }
 
+      // Ensure at least one valid field was submitted
       if (Object.keys(updates).length === 0) {
         return res.status(400).json({
           success: false,
@@ -535,32 +525,38 @@ app.put(
       }
 
       // Check that the booking exists
-const existingBooking = await Booking.findById(id);
+      const existingBooking = await Booking.findById(id);
 
-if (!existingBooking) {
-  return res.status(404).json({
-    success: false,
-    message: "Booking not found."
-  });
-}
+      if (!existingBooking) {
+        return res.status(404).json({
+          success: false,
+          message: "Booking not found."
+        });
+      }
 
-// Compare arrival and departure dates
-const arrivalDate =
-  updates.arrivalDate !== undefined
-    ? updates.arrivalDate
-    : existingBooking.arrivalDate;
+      // Compare arrival and departure dates
+      const arrivalDate =
+        updates.arrivalDate !== undefined
+          ? updates.arrivalDate
+          : existingBooking.arrivalDate;
 
-const departureDate =
-  updates.departureDate !== undefined
-    ? updates.departureDate
-    : existingBooking.departureDate;
+      const departureDate =
+        updates.departureDate !== undefined
+          ? updates.departureDate
+          : existingBooking.departureDate;
 
-if (arrivalDate && departureDate && departureDate < arrivalDate) {
-  return res.status(400).json({
-    success: false,
-    message: "Departure date cannot be before arrival date."
-  });
-}
+      if (
+        arrivalDate &&
+        departureDate &&
+        departureDate < arrivalDate
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Departure date cannot be before arrival date."
+        });
+      }
+
+      // Update booking
       const updatedBooking = await Booking.findByIdAndUpdate(
         id,
         { $set: updates },
@@ -591,38 +587,9 @@ if (arrivalDate && departureDate && departureDate < arrivalDate) {
   }
 );
 
-// Validate arrival and departure date relationship
-const existingBooking = await Booking.findById(id);
-
-if (!existingBooking) {
-  return res.status(404).json({
-    success: false,
-    message: "Booking not found."
-  });
-}
-
-const arrivalDate = updates.arrivalDate !== undefined
-  ? updates.arrivalDate
-  : existingBooking.arrivalDate;
-
-const departureDate = updates.departureDate !== undefined
-  ? updates.departureDate
-  : existingBooking.departureDate;
-
-if (
-  arrivalDate &&
-  departureDate &&
-  departureDate < arrivalDate
-) {
-  return res.status(400).json({
-    success: false,
-    message: "Departure date cannot be before arrival date."
-  });
-}
-
-
 // ==========================================
 // 404 HANDLER
+// Keep this AFTER all application routes
 // ==========================================
 
 app.use((req, res) => {
@@ -631,8 +598,6 @@ app.use((req, res) => {
     message: `Route not found: ${req.method} ${req.originalUrl}`
   });
 });
-
-
 
 // ==========================================
 // DATABASE CONNECTION & SERVER START
