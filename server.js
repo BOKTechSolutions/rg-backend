@@ -534,6 +534,33 @@ app.put(
         });
       }
 
+      // Check that the booking exists
+const existingBooking = await Booking.findById(id);
+
+if (!existingBooking) {
+  return res.status(404).json({
+    success: false,
+    message: "Booking not found."
+  });
+}
+
+// Compare arrival and departure dates
+const arrivalDate =
+  updates.arrivalDate !== undefined
+    ? updates.arrivalDate
+    : existingBooking.arrivalDate;
+
+const departureDate =
+  updates.departureDate !== undefined
+    ? updates.departureDate
+    : existingBooking.departureDate;
+
+if (arrivalDate && departureDate && departureDate < arrivalDate) {
+  return res.status(400).json({
+    success: false,
+    message: "Departure date cannot be before arrival date."
+  });
+}
       const updatedBooking = await Booking.findByIdAndUpdate(
         id,
         { $set: updates },
