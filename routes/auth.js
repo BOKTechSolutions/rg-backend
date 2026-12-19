@@ -91,6 +91,8 @@ router.post("/signup", async (req, res) => {
 
 router.post("/login", async (req, res) => {
   const { email, password, isAdmin } = req.body;
+  console.log("FULL LOGIN REQUEST BODY:", req.body);
+
 
   try {
     if (!email || !password) {
