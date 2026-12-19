@@ -343,6 +343,80 @@ app.use((req, res) => {
 });
 
 // ==========================================
+// ADMIN DASHBOARD STATISTICS
+// ==========================================
+
+app.get(
+  "/api/admin/dashboard",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const [
+        totalBookings,
+        totalRevenueResult,
+        bookedBookings,
+        availableBookings,
+        totalStaff,
+        recentBookings
+      ] = await Promise.all([
+
+        // All bookings in the system
+        Booking.countDocuments(),
+
+        // Total money received
+        Booking.aggregate([
+          {
+            $group: {
+              _id: null,
+              total: { $sum: "$amountPaid" }
+            }
+          }
+        ]),
+
+        // Bookings with booked status
+        Booking.countDocuments({ status: "booked" }),
+
+        // Bookings with available status
+        Booking.countDocuments({ status: "available" }),
+
+        // Staff accounts only
+        User.countDocuments({ role: "staff" }),
+
+        // Latest five bookings
+        Booking.find()
+          .sort({ _id: -1 })
+          .limit(5)
+          .select(
+            "clientName phoneNumber roomBooked amountPaid status arrivalDate departureDate"
+          )
+          .lean()
+      ]);
+
+      res.status(200).json({
+        success: true,
+        statistics: {
+          totalBookings,
+          totalRevenue: totalRevenueResult[0]?.total || 0,
+          bookedBookings,
+          availableBookings,
+          totalStaff
+        },
+        recentBookings
+      });
+
+    } catch (error) {
+      console.error("Admin dashboard error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to load dashboard statistics."
+      });
+    }
+  }
+);
+
+// ==========================================
 // DATABASE CONNECTION & SERVER START
 // ==========================================
 

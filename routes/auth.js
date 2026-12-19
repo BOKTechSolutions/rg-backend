@@ -1,4 +1,4 @@
-
+const authenticateToken = require("../middleware/authenticate");
 const express = require("express");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
@@ -162,4 +162,63 @@ router.post("/login", async (req, res) => {
 });
 
 
+
+// ========================================
+// GET CURRENT AUTHENTICATED USER
+// ========================================
+
+router.get("/me", authenticateToken, async (req, res) => {
+  try {
+    const user = await User.findById(req.userId).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found."
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      user: {
+        _id: user._id,
+        fullName: user.fullName,
+        email: user.email,
+        role: user.role
+      }
+    });
+
+  } catch (error) {
+    console.error("Get current user error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve user profile."
+    });
+  }
+});
+
+// ========================================
+// EXPORT ROUTER
+// ========================================
+
 module.exports = router;
+
+
+// ========================================
+// GET CURRENT AUTHENTICATED USER
+// ========================================
+
+router.get("/me", authenticateToken, (req, res) => {
+
+  return res.status(200).json({
+    success: true,
+    user: {
+      _id: req.user._id,
+      fullName: req.user.fullName,
+      email: req.user.email,
+      role: req.user.role
+    }
+  });
+
+});

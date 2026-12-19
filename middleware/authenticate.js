@@ -1,20 +1,111 @@
-// backend/middleware/authenticate.js
-const jwt = require('jsonwebtoken');
 
-function authenticateToken(req, res, next) {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+const jwt = require("jsonwebtoken");
+const User = require("../models/User");
 
-  if (!token) return res.status(401).json({ error: 'No token provided' });
+// ========================================
+// AUTHENTICATE USER
+// ========================================
 
-  jwt.verify(token, process.env.JWT_SECRET, (err, decoded) => {
-    if (err) return res.status(403).json({ error: 'Invalid or expired token' });
+async function authenticateToken(req, res, next) {
+  try {
 
-    // Attach useful info from token
-    req.userId = decoded.userId; // from generateToken
-    req.role = decoded.role || 'staff'; // default role
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required."
+      });
+    }
+
+    const token = authHeader.split(" ")[1];
+
+    // Verify token
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET
+    );
+
+    // Get current user from MongoDB
+    const user = await User.findById(decoded.userId)
+      .select("-password");
+
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: "User account not found."
+      });
+    }
+
+    // Attach current database information
+    req.user = user;
+    req.userId = user._id;
+    req.role = user.role;
+
     next();
-  });
+
+  } catch (error) {
+
+    if (
+      error.name === "TokenExpiredError" ||
+      error.name === "JsonWebTokenError"
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: "Your session is invalid or expired. Please log in again."
+      });
+    }
+
+    console.error("Authentication error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Authentication server error."
+    });
+
+  }
 }
 
+
+// ========================================
+// ADMIN ONLY
+// ========================================
+
+function adminOnly(req, res, next) {
+
+  if (!req.user || req.user.role !== "admin") {
+    return res.status(403).json({
+      success: false,
+      message: "Admin privileges required."
+    });
+  }
+
+  next();
+}
+
+
+// ========================================
+// STAFF AND ADMIN
+// ========================================
+
+function staffOrAdmin(req, res, next) {
+
+  if (
+    !req.user ||
+    !["admin", "staff"].includes(req.user.role)
+  ) {
+    return res.status(403).json({
+      success: false,
+      message: "Access denied."
+    });
+  }
+
+  next();
+}
+
+
+// Export authentication and authorization
 module.exports = authenticateToken;
+
+module.exports.adminOnly = adminOnly;
+module.exports.staffOrAdmin = staffOrAdmin;
