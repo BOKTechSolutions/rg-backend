@@ -99,6 +99,9 @@ const authenticateJWT = async (req, res, next) => {
 // ADMIN AUTHORIZATION
 // ==========================================
 
+
+
+
 const requireAdmin = (req, res, next) => {
   if (!req.isAdmin) {
     return res.status(403).json({
@@ -415,6 +418,41 @@ app.get(
     }
   }
 );
+
+ // ==========================================
+// GET ALL BOOKINGS - ADMIN ONLY
+// ==========================================
+
+app.get(
+  "/api/admin/bookings",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const bookings = await Booking.find()
+        .sort({ _id: -1 })
+        .select(
+          "clientName phoneNumber roomBooked arrivalDate departureDate amountPaid status userId"
+        )
+        .lean();
+
+      res.status(200).json({
+        success: true,
+        total: bookings.length,
+        bookings
+      });
+
+    } catch (error) {
+      console.error("Admin bookings error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to retrieve bookings."
+      });
+    }
+  }
+);
+
 
 // ==========================================
 // DATABASE CONNECTION & SERVER START
