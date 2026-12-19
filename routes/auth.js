@@ -24,6 +24,7 @@ const generateToken = (user) => {
 
 /* ============================================================
    SIGNUP
+   All public registrations are assigned the staff role.
 ============================================================ */
 
 router.post("/signup", async (req, res) => {
@@ -50,7 +51,6 @@ router.post("/signup", async (req, res) => {
       });
     }
 
-    // Public registration always creates staff accounts.
     const newUser = new User({
       fullName,
       email: normalizedEmail,
@@ -87,12 +87,12 @@ router.post("/signup", async (req, res) => {
 
 /* ============================================================
    LOGIN
+   User role is determined directly from MongoDB.
+   No admin checkbox is required.
 ============================================================ */
 
 router.post("/login", async (req, res) => {
-  const { email, password, isAdmin } = req.body;
-  console.log("FULL LOGIN REQUEST BODY:", req.body);
-
+  const { email, password } = req.body;
 
   try {
     if (!email || !password) {
@@ -104,7 +104,7 @@ router.post("/login", async (req, res) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Find account
+    // Find user
     const user = await User.findOne({
       email: normalizedEmail
     });
@@ -129,31 +129,16 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    // Resolve role for existing accounts
+    // Get role from MongoDB
     const userRole = user.role || "staff";
 
-    console.log("ADMIN LOGIN DEBUG:", {
-  email: normalizedEmail,
-  databaseRole: user.role,
-  resolvedRole: userRole,
-  isAdmin: isAdmin,
-  isAdminType: typeof isAdmin
-});
-
-    // Admin checkbox verification
-    if (isAdmin === true && userRole !== "admin") {
-      return res.status(403).json({
-        success: false,
-        error: "Access denied. You are not authorized as an administrator."
-      });
-    }
-
-    // Generate token
+    // Generate JWT token
     const token = generateToken({
       ...user.toObject(),
       role: userRole
     });
 
+    // Successful login
     return res.status(200).json({
       success: true,
       message: "Login successful",
