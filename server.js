@@ -200,6 +200,92 @@ app.post("/api/bookings", authenticateJWT, async (req, res) => {
 });
 
 
+// ==========================================
+// RECORD ADDITIONAL BOOKING PAYMENT
+// ==========================================
+
+app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const amount = Number(req.body.amount);
+    const paymentMethod = req.body.paymentMethod;
+    const note = req.body.note || "";
+
+    // Validate booking ID
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking ID."
+      });
+    }
+
+    // Validate payment amount
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Payment amount must be greater than zero."
+      });
+    }
+
+    // Validate payment method
+    if (!["cash", "momo"].includes(paymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        message: "Select a valid payment method."
+      });
+    }
+
+    // Record payment and update booking total
+    const booking = await Booking.findByIdAndUpdate(
+      id,
+      {
+        $inc: { amountPaid: amount },
+
+        $push: {
+          payments: {
+            amount,
+            paymentMethod,
+            paymentDate: new Date(),
+            recordedBy: req.userId,
+            note
+          }
+        }
+      },
+      {
+        new: true,
+        runValidators: true
+      }
+    );
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found."
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Payment recorded successfully.",
+      booking: {
+        id: booking._id,
+        clientName: booking.clientName,
+        amountPaid: booking.amountPaid,
+        payments: booking.payments
+      }
+    });
+
+  } catch (error) {
+    console.error("Additional payment error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to record payment."
+    });
+  }
+});
+
+
 // SEARCH BOOKINGS
 app.get("/api/bookings/search", authenticateJWT, async (req, res) => {
   try {
@@ -544,8 +630,10 @@ app.get(
 );
 
 
+
 // ==========================================
 // UPDATE BOOKING - ADMIN ONLY
+// PAYMENT TOTALS ARE NOT EDITABLE HERE
 // ==========================================
 
 app.put(
@@ -556,7 +644,6 @@ app.put(
     try {
       const { id } = req.params;
 
-      // Validate booking ID
       if (!mongoose.isValidObjectId(id)) {
         return res.status(400).json({
           success: false,
@@ -564,13 +651,12 @@ app.put(
         });
       }
 
-      // Fields that administrators are allowed to update
+      // Only reservation information can be edited here.
+      // Payments must be recorded through the payment route.
       const allowedFields = [
         "clientName",
         "phoneNumber",
         "daysOfStay",
-        "paymentMethod",
-        "amountPaid",
         "roomBooked",
         "arrivalDate",
         "timeIn",
@@ -587,20 +673,18 @@ app.put(
         }
       }
 
-      // Validate numeric fields
-      for (const field of ["daysOfStay", "amountPaid"]) {
-        if (updates[field] !== undefined) {
-          const value = Number(updates[field]);
+      // Validate days of stay
+      if (updates.daysOfStay !== undefined) {
+        const value = Number(updates.daysOfStay);
 
-          if (!Number.isFinite(value) || value < 0) {
-            return res.status(400).json({
-              success: false,
-              message: `Invalid ${field}.`
-            });
-          }
-
-          updates[field] = value;
+        if (!Number.isFinite(value) || value < 0) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid days of stay."
+          });
         }
+
+        updates.daysOfStay = value;
       }
 
       // Validate dates
@@ -630,7 +714,6 @@ app.put(
         });
       }
 
-      // Ensure at least one valid field was submitted
       if (Object.keys(updates).length === 0) {
         return res.status(400).json({
           success: false,
@@ -638,7 +721,6 @@ app.put(
         });
       }
 
-      // Check that the booking exists
       const existingBooking = await Booking.findById(id);
 
       if (!existingBooking) {
@@ -648,7 +730,6 @@ app.put(
         });
       }
 
-      // Compare arrival and departure dates
       const arrivalDate =
         updates.arrivalDate !== undefined
           ? updates.arrivalDate
@@ -670,19 +751,11 @@ app.put(
         });
       }
 
-      // Update booking
       const updatedBooking = await Booking.findByIdAndUpdate(
         id,
         { $set: updates },
         { new: true, runValidators: true }
       );
-
-      if (!updatedBooking) {
-        return res.status(404).json({
-          success: false,
-          message: "Booking not found."
-        });
-      }
 
       res.status(200).json({
         success: true,
@@ -700,6 +773,7 @@ app.put(
     }
   }
 );
+
 
 // ==========================================
 // 404 HANDLER
