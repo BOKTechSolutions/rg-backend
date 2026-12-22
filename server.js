@@ -134,11 +134,46 @@ app.use("/api/user", authenticateJWT, userRoutes);
 // BOOKING ROUTES
 // ==========================================
 
+
+
+// ==========================================
 // CREATE BOOKING
+// WITH INITIAL PAYMENT RECORD
+// ==========================================
+
 app.post("/api/bookings", authenticateJWT, async (req, res) => {
   try {
+    const amountPaid = Number(req.body.amountPaid || 0);
+    const paymentMethod = req.body.paymentMethod;
+
+    if (!Number.isFinite(amountPaid) || amountPaid < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid payment amount."
+      });
+    }
+
+    if (amountPaid > 0 && !["cash", "momo"].includes(paymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        message: "Select a valid payment method."
+      });
+    }
+
+    const initialPayments = amountPaid > 0
+      ? [{
+          amount: amountPaid,
+          paymentMethod,
+          paymentDate: new Date(),
+          recordedBy: req.userId,
+          note: "Initial booking payment"
+        }]
+      : [];
+
     const booking = new Booking({
       ...req.body,
+      amountPaid,
+      payments: initialPayments,
       userId: req.userId
     });
 
@@ -150,7 +185,7 @@ app.post("/api/bookings", authenticateJWT, async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: "Booking saved.",
+      message: "Booking saved successfully.",
       bookingId: savedBooking._id
     });
 
@@ -163,6 +198,7 @@ app.post("/api/bookings", authenticateJWT, async (req, res) => {
     });
   }
 });
+
 
 // SEARCH BOOKINGS
 app.get("/api/bookings/search", authenticateJWT, async (req, res) => {
