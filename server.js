@@ -454,12 +454,92 @@ app.post("/api/expenses", authenticateJWT, async (req, res) => {
 // ADMIN DASHBOARD STATISTICS
 // ==========================================
 
+
 app.get(
   "/api/admin/dashboard",
   authenticateJWT,
   requireAdmin,
   async (req, res) => {
     try {
+      // Get today's date in the Ghana timezone.
+      const timeZone = "Africa/Accra";
+
+      const formatter = new Intl.DateTimeFormat("en-GB", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23"
+      });
+
+      const getDateParts = (date) => {
+        const parts = formatter.formatToParts(date);
+
+        return Object.fromEntries(
+          parts
+            .filter(part => part.type !== "literal")
+            .map(part => [part.type, Number(part.value)])
+        );
+      };
+
+      // Convert Ghana midnight into the corresponding UTC date.
+      const ghanaMidnightToUTC = (year, month, day) => {
+        const targetUTC = Date.UTC(year, month - 1, day);
+
+        let result = targetUTC;
+
+        // Adjust for the timezone offset.
+        for (let i = 0; i < 3; i++) {
+          const parts = getDateParts(new Date(result));
+
+          const representedUTC = Date.UTC(
+            parts.year,
+            parts.month - 1,
+            parts.day,
+            parts.hour,
+            parts.minute,
+            parts.second
+          );
+
+          result += targetUTC - representedUTC;
+        }
+
+        return new Date(result);
+      };
+
+      const todayParts = getDateParts(new Date());
+
+      const tomorrowDate = new Date(
+        Date.UTC(
+          todayParts.year,
+          todayParts.month - 1,
+          todayParts.day + 1
+        )
+      );
+
+      const startOfToday = ghanaMidnightToUTC(
+        todayParts.year,
+        todayParts.month,
+        todayParts.day
+      );
+
+      const startOfTomorrow = ghanaMidnightToUTC(
+        tomorrowDate.getUTCFullYear(),
+        tomorrowDate.getUTCMonth() + 1,
+        tomorrowDate.getUTCDate()
+      );
+
+      // Only bookings created today.
+      const todayBookingFilter = {
+        createdAt: {
+          $gte: startOfToday,
+          $lt: startOfTomorrow
+        }
+      };
+
       const [
         totalBookings,
         totalRevenueResult,
@@ -469,23 +549,51 @@ app.get(
         recentBookings
       ] = await Promise.all([
 
-        Booking.countDocuments(),
+        // Today's bookings.
+        Booking.countDocuments(todayBookingFilter),
 
+        // Actual payments received today.
+        // This uses paymentDate, not booking creation date.
         Booking.aggregate([
+          {
+            $unwind: "$payments"
+          },
+          {
+            $match: {
+              "payments.paymentDate": {
+                $gte: startOfToday,
+                $lt: startOfTomorrow
+              }
+            }
+          },
           {
             $group: {
               _id: null,
-              total: { $sum: "$amountPaid" }
+              total: {
+                $sum: "$payments.amount"
+              }
             }
           }
         ]),
 
-        Booking.countDocuments({ status: "booked" }),
+        // Today's booked reservations.
+        Booking.countDocuments({
+          ...todayBookingFilter,
+          status: "booked"
+        }),
 
-        Booking.countDocuments({ status: "available" }),
+        // Today's available reservations.
+        Booking.countDocuments({
+          ...todayBookingFilter,
+          status: "available"
+        }),
 
-        User.countDocuments({ role: "staff" }),
+        // All registered staff.
+        User.countDocuments({
+          role: "staff"
+        }),
 
+        // Keep the latest five bookings.
         Booking.find()
           .sort({ _id: -1 })
           .limit(5)
@@ -517,6 +625,7 @@ app.get(
     }
   }
 );
+
 
 
 // ==========================================
