@@ -490,7 +490,7 @@ app.get(
           .sort({ _id: -1 })
           .limit(5)
           .select(
-            "clientName phoneNumber roomBooked amountPaid status arrivalDate departureDate"
+            "clientName phoneNumber roomBooked daysOfStay paymentMethod amountPaid payments arrivalDate departureDate timeIn timeOfDeparture status userId createdAt"
           )
           .lean()
       ]);
