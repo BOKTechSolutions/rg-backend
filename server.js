@@ -396,8 +396,10 @@ app.get(
   }
 );
 
+
 // ==========================================
 // GET ALL BOOKINGS - ADMIN ONLY
+// WITH SERVER-SIDE PAGINATION
 // ==========================================
 
 app.get(
@@ -406,29 +408,105 @@ app.get(
   requireAdmin,
   async (req, res) => {
     try {
-      const bookings = await Booking.find()
+
+      // 1. Get pagination parameters
+      const page = Math.max(1, parseInt(req.query.page) || 1);
+
+      const limit = Math.min(
+        100,
+        Math.max(1, parseInt(req.query.limit) || 10)
+      );
+
+      const skip = (page - 1) * limit;
+
+
+      // 2. Get search and status filters
+      const search = (req.query.search || "").trim();
+      const status = req.query.status || "all";
+
+
+      // 3. Build MongoDB filter
+      const filter = {};
+
+      if (status !== "all") {
+        if (!["booked", "available"].includes(status)) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid booking status."
+          });
+        }
+
+        filter.status = status;
+      }
+
+
+      // 4. Search guest name, phone number or booking ID
+      if (search) {
+
+        const escapedSearch = search.replace(
+          /[.*+?^${}()|[\]\\]/g,
+          "\\$&"
+        );
+
+        const searchConditions = [
+          { clientName: { $regex: escapedSearch, $options: "i" } },
+          { phoneNumber: { $regex: escapedSearch, $options: "i" } }
+        ];
+
+        // Allow exact MongoDB booking ID searches
+        if (/^[a-fA-F0-9]{24}$/.test(search)) {
+          searchConditions.push({ _id: search });
+        }
+
+        filter.$or = searchConditions;
+      }
+
+
+      // 5. Count matching bookings
+      const total = await Booking.countDocuments(filter);
+
+
+      // 6. Retrieve only the requested page
+      const bookings = await Booking.find(filter)
         .sort({ _id: -1 })
+        .skip(skip)
+        .limit(limit)
         .select(
-          "clientName phoneNumber roomBooked arrivalDate departureDate amountPaid status userId"
+          "clientName phoneNumber roomBooked daysOfStay paymentMethod amountPaid arrivalDate departureDate timeIn timeOfDeparture status userId"
+          
         )
         .lean();
 
+
+      // 7. Calculate pagination information
+      const totalPages = Math.ceil(total / limit);
+
+
+      // 8. Send response
       res.status(200).json({
         success: true,
-        total: bookings.length,
+        total,
+        page,
+        limit,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
         bookings
       });
 
     } catch (error) {
+
       console.error("Admin bookings error:", error);
 
       res.status(500).json({
         success: false,
         message: "Unable to retrieve bookings."
       });
+
     }
   }
 );
+
 
 // ==========================================
 // UPDATE BOOKING - ADMIN ONLY
