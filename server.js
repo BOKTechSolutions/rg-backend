@@ -26,6 +26,7 @@ const ShopItem = require("./models/shopItem");
 const Expense = require("./models/expense");
 const Activity = require("./models/activity");
 const FoodSale = require('./models/foodSale');
+const DrinkSale = require('./models/drinkSale');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -436,6 +437,59 @@ app.post("/api/food-sales", authenticateJWT, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to record food purchase."
+    });
+  }
+});
+
+
+
+// RECORD DRINK PURCHASE
+app.post("/api/drink-sales", authenticateJWT, async (req, res) => {
+  try {
+    const { name, price, quantity, paymentMethod } = req.body;
+
+    if (
+      !name ||
+      !Number.isFinite(Number(price)) ||
+      Number(price) <= 0 ||
+      !Number.isInteger(Number(quantity)) ||
+      Number(quantity) < 1 ||
+      !paymentMethod
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid drink name, price, quantity and payment method."
+      });
+    }
+
+    const saleQuantity = Number(quantity);
+    const unitPrice = Number(price);
+    const totalAmount = unitPrice * saleQuantity;
+
+    const sale = new DrinkSale({
+      drinkName: name.trim(),
+      quantity: saleQuantity,
+      unitPrice,
+      totalAmount,
+      paymentStatus: "paid",
+      paymentMethod,
+      recordedBy: req.userId
+    });
+
+    await sale.save();
+
+    res.status(201).json({
+      success: true,
+      message: "Drink purchase recorded successfully.",
+      sale
+    });
+
+  } catch (error) {
+    console.error("Drink sale error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to record drink purchase."
     });
   }
 });

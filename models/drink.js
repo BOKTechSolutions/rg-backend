@@ -1,14 +1,48 @@
+
 const mongoose = require('mongoose');
 
-const drinkSchema = new mongoose.Schema({
-  name: String,
-  price: Number,
-  quantity: Number,
-  userId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
+const drinkSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      trim: true
+    },
+
+    price: {
+      type: Number,
+      required: true,
+      min: 0
+    },
+
+    quantity: {
+      type: Number,
+      required: true,
+      min: 0,
+      default: 0
+    },
+
+    quantitySold: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+
+    totalRevenue: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true
+    }
+  },
+  {
+    timestamps: true
   }
-});
+);
 
 module.exports = mongoose.model('Drink', drinkSchema);
