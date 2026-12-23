@@ -24,6 +24,7 @@ const Food = require("./models/food");
 const Drink = require("./models/drink");
 const ShopItem = require("./models/shopItem");
 const Expense = require("./models/expense");
+const Activity = require("./models/activity");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -141,6 +142,7 @@ app.use("/api/user", authenticateJWT, userRoutes);
 // WITH INITIAL PAYMENT RECORD
 // ==========================================
 
+
 app.post("/api/bookings", authenticateJWT, async (req, res) => {
   try {
     const amountPaid = Number(req.body.amountPaid || 0);
@@ -183,6 +185,32 @@ app.post("/api/bookings", authenticateJWT, async (req, res) => {
       $push: { bookings: savedBooking._id }
     });
 
+    // RECORD BOOKING CREATION
+    try {
+      await Activity.create({
+        action: "booking_created",
+        description: `New booking created for ${savedBooking.clientName}.`,
+        bookingId: savedBooking._id,
+        guestName: savedBooking.clientName,
+        performedBy: req.userId
+      });
+
+      // RECORD INITIAL PAYMENT, IF ANY
+      if (amountPaid > 0) {
+        await Activity.create({
+          action: "payment_received",
+          description: `Initial payment received from ${savedBooking.clientName}.`,
+          bookingId: savedBooking._id,
+          guestName: savedBooking.clientName,
+          amount: amountPaid,
+          paymentMethod,
+          performedBy: req.userId
+        });
+      }
+    } catch (activityError) {
+      console.error("Activity logging error:", activityError);
+    }
+
     res.status(201).json({
       success: true,
       message: "Booking saved successfully.",
@@ -200,9 +228,11 @@ app.post("/api/bookings", authenticateJWT, async (req, res) => {
 });
 
 
+
 // ==========================================
 // RECORD ADDITIONAL BOOKING PAYMENT
 // ==========================================
+
 
 app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
   try {
@@ -264,6 +294,21 @@ app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
       });
     }
 
+    // RECORD PAYMENT ACTIVITY
+    try {
+      await Activity.create({
+        action: "payment_received",
+        description: `Payment received from ${booking.clientName}.`,
+        bookingId: booking._id,
+        guestName: booking.clientName,
+        amount,
+        paymentMethod,
+        performedBy: req.userId
+      });
+    } catch (activityError) {
+      console.error("Payment activity logging error:", activityError);
+    }
+
     res.status(200).json({
       success: true,
       message: "Payment recorded successfully.",
@@ -285,38 +330,6 @@ app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
   }
 });
 
-
-// SEARCH BOOKINGS
-app.get("/api/bookings/search", authenticateJWT, async (req, res) => {
-  try {
-    const { clientName = "" } = req.query;
-
-    if (!clientName.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "Client name required."
-      });
-    }
-
-    const results = await Booking.find({
-      userId: req.userId,
-      clientName: {
-        $regex: clientName.trim(),
-        $options: "i"
-      }
-    }).sort({ _id: -1 });
-
-    res.json(results);
-
-  } catch (error) {
-    console.error("Search bookings error:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Server error."
-    });
-  }
-});
 
 // ==========================================
 // FOOD ROUTES
@@ -540,68 +553,90 @@ app.get(
         }
       };
 
-      const [
-        totalBookings,
-        totalRevenueResult,
-        bookedBookings,
-        availableBookings,
-        totalStaff,
-        recentBookings
-      ] = await Promise.all([
 
-        // Today's bookings.
-        Booking.countDocuments(todayBookingFilter),
+const [
+  totalBookings,
+  totalRevenueResult,
+  bookedBookings,
+  availableBookings,
+  totalCheckIns,
+  totalCheckOuts,
+  totalStaff,
+  recentBookings
+] = await Promise.all([
 
-        // Actual payments received today.
-        // This uses paymentDate, not booking creation date.
-        Booking.aggregate([
-          {
-            $unwind: "$payments"
-          },
-          {
-            $match: {
-              "payments.paymentDate": {
-                $gte: startOfToday,
-                $lt: startOfTomorrow
-              }
-            }
-          },
-          {
-            $group: {
-              _id: null,
-              total: {
-                $sum: "$payments.amount"
-              }
-            }
-          }
-        ]),
+  // Today's bookings.
+  Booking.countDocuments(todayBookingFilter),
 
-        // Today's booked reservations.
-        Booking.countDocuments({
-          ...todayBookingFilter,
-          status: "booked"
-        }),
+  // Actual payments received today.
+  Booking.aggregate([
+    {
+      $unwind: "$payments"
+    },
+    {
+      $match: {
+        "payments.paymentDate": {
+          $gte: startOfToday,
+          $lt: startOfTomorrow
+        }
+      }
+    },
+    {
+      $group: {
+        _id: null,
+        total: {
+          $sum: "$payments.amount"
+        }
+      }
+    }
+  ]),
 
-        // Today's available reservations.
-        Booking.countDocuments({
-          ...todayBookingFilter,
-          status: "available"
-        }),
+  // Today's booked reservations.
+  Booking.countDocuments({
+    ...todayBookingFilter,
+    status: "booked"
+  }),
 
-        // All registered staff.
-        User.countDocuments({
-          role: "staff"
-        }),
+  // Today's available reservations.
+  Booking.countDocuments({
+    ...todayBookingFilter,
+    status: "available"
+  }),
 
-        // Keep the latest five bookings.
-        Booking.find()
-          .sort({ _id: -1 })
-          .limit(5)
-          .select(
-            "clientName phoneNumber roomBooked amountPaid status arrivalDate departureDate"
-          )
-          .lean()
-      ]);
+  // Guests scheduled to check in today.
+  Booking.countDocuments({
+    arrivalDate: {
+      $gte: startOfToday,
+      $lt: startOfTomorrow
+    },
+    status: "booked"
+  }),
+
+  // Guests scheduled to check out today.
+  Booking.countDocuments({
+    departureDate: {
+      $gte: startOfToday,
+      $lt: startOfTomorrow
+    },
+    status: "booked"
+  }),
+
+  // All registered staff.
+  User.countDocuments({
+    role: "staff"
+  }),
+
+  // Keep the latest five bookings.
+  Booking.find()
+    .sort({ _id: -1 })
+    .limit(5)
+    .select(
+      "clientName phoneNumber roomBooked amountPaid status arrivalDate departureDate"
+    )
+    .lean()
+
+]);
+;
 
       res.status(200).json({
         success: true,
@@ -610,6 +645,8 @@ app.get(
           totalRevenue: totalRevenueResult[0]?.total || 0,
           bookedBookings,
           availableBookings,
+          totalCheckIns,
+          totalCheckOuts,
           totalStaff
         },
         recentBookings
@@ -745,6 +782,7 @@ app.get(
 // PAYMENT TOTALS ARE NOT EDITABLE HERE
 // ==========================================
 
+
 app.put(
   "/api/admin/bookings/:id",
   authenticateJWT,
@@ -860,11 +898,38 @@ app.put(
         });
       }
 
+      // Check whether any actual values are changing
+      const changedFields = Object.keys(updates).filter(field => {
+        const oldValue = existingBooking[field];
+        const newValue = updates[field];
+
+        if (oldValue instanceof Date || newValue instanceof Date) {
+          return new Date(oldValue).getTime() !== new Date(newValue).getTime();
+        }
+
+        return String(oldValue ?? "") !== String(newValue ?? "");
+      });
+
       const updatedBooking = await Booking.findByIdAndUpdate(
         id,
         { $set: updates },
         { new: true, runValidators: true }
       );
+
+      // RECORD BOOKING UPDATE ACTIVITY
+      if (changedFields.length > 0) {
+        try {
+          await Activity.create({
+            action: "booking_updated",
+            description: `Booking details updated for ${updatedBooking.clientName}. Changed: ${changedFields.join(", ")}.`,
+            bookingId: updatedBooking._id,
+            guestName: updatedBooking.clientName,
+            performedBy: req.userId
+          });
+        } catch (activityError) {
+          console.error("Booking update activity logging error:", activityError);
+        }
+      }
 
       res.status(200).json({
         success: true,
@@ -883,6 +948,78 @@ app.put(
   }
 );
 
+
+// ===============================
+// ADMIN DAILY ACTIVITY
+// ===============================
+app.get(
+  "/api/admin/activities",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const requestedLimit = Number.parseInt(req.query.limit, 10) || 10;
+      const limit = Math.min(Math.max(requestedLimit, 1), 50);
+
+      // Get today's date in Ghana time
+      const now = new Date();
+
+      const dateParts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Africa/Accra",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).formatToParts(now);
+
+      const year = Number(
+        dateParts.find(part => part.type === "year").value
+      );
+
+      const month = Number(
+        dateParts.find(part => part.type === "month").value
+      );
+
+      const day = Number(
+        dateParts.find(part => part.type === "day").value
+      );
+
+      // Ghana uses UTC+0
+      const startOfDay = new Date(
+        Date.UTC(year, month - 1, day)
+      );
+
+      const startOfTomorrow = new Date(
+        Date.UTC(year, month - 1, day + 1)
+      );
+
+      // Retrieve today's activities
+      const activities = await Activity.find({
+        createdAt: {
+          $gte: startOfDay,
+          $lt: startOfTomorrow
+        }
+      })
+        .populate("performedBy", "fullName role")
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .lean();
+
+      res.status(200).json({
+        success: true,
+        count: activities.length,
+        activities
+      });
+
+    } catch (error) {
+      console.error("Daily activity error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to load daily activities."
+      });
+    }
+  }
+);
 
 // ==========================================
 // 404 HANDLER
