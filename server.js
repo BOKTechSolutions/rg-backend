@@ -1021,6 +1021,170 @@ app.get(
   }
 );
 
+
+
+// ========================================
+// ACTIVITY HISTORY - ALL RECORDS
+// ========================================
+
+app.get(
+  "/api/admin/activities/history",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const page = Math.max(
+        Number.parseInt(req.query.page, 10) || 1,
+        1
+      );
+
+      const limit = Math.min(
+        Math.max(Number.parseInt(req.query.limit, 10) || 10, 1),
+        50
+      );
+
+      const { search, type, staff, from, to } = req.query;
+
+      // Build activity filters
+      const filter = {};
+
+      // Search descriptions and guest names
+      if (search && search.trim()) {
+        const escapedSearch = search.trim().replace(
+          /[.*+?^${}()|[\]\\]/g,
+          "\\$&"
+        );
+
+        const searchRegex = new RegExp(escapedSearch, "i");
+
+        filter.$or = [
+          { description: searchRegex },
+          { guestName: searchRegex }
+        ];
+      }
+
+      // Filter by activity type
+      const allowedTypes = [
+        "booking_created",
+        "payment_received",
+        "booking_updated"
+      ];
+
+      if (type && type !== "all") {
+        if (!allowedTypes.includes(type)) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid activity type."
+          });
+        }
+
+        filter.action = type;
+      }
+
+      // Filter by staff member
+      if (staff && staff !== "all") {
+        if (!mongoose.Types.ObjectId.isValid(staff)) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid staff member."
+          });
+        }
+
+        filter.performedBy = staff;
+      }
+
+      // Filter by date range (Ghana uses UTC+0)
+      if (from || to) {
+        filter.createdAt = {};
+
+        if (from) {
+          const startDate = new Date(`${from}T00:00:00.000Z`);
+
+          if (Number.isNaN(startDate.getTime())) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid start date."
+            });
+          }
+
+          filter.createdAt.$gte = startDate;
+        }
+
+        if (to) {
+          const endDate = new Date(`${to}T00:00:00.000Z`);
+
+          if (Number.isNaN(endDate.getTime())) {
+            return res.status(400).json({
+              success: false,
+              message: "Invalid end date."
+            });
+          }
+
+          endDate.setUTCDate(endDate.getUTCDate() + 1);
+
+          filter.createdAt.$lt = endDate;
+        }
+
+        if (
+          from &&
+          to &&
+          new Date(`${from}T00:00:00.000Z`) >
+            new Date(`${to}T00:00:00.000Z`)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "The start date cannot be after the end date."
+          });
+        }
+      }
+
+      // Pagination
+      const skip = (page - 1) * limit;
+
+      const [activities, total, staffIds] = await Promise.all([
+        Activity.find(filter)
+          .populate("performedBy", "fullName role")
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+
+        Activity.countDocuments(filter),
+
+        Activity.distinct("performedBy")
+      ]);
+
+      // Get staff members for the staff filter
+      const staffOptions = await User.find({
+        _id: { $in: staffIds }
+      })
+        .select("fullName role")
+        .sort({ fullName: 1 })
+        .lean();
+
+      res.status(200).json({
+        success: true,
+        activities,
+        pagination: {
+          currentPage: page,
+          limit,
+          totalRecords: total,
+          totalPages: Math.ceil(total / limit)
+        },
+        staffOptions
+      });
+
+    } catch (error) {
+      console.error("Activity history error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to load activity history."
+      });
+    }
+  }
+);
+
 // ==========================================
 // 404 HANDLER
 // Keep this AFTER all application routes
