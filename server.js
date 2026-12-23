@@ -677,6 +677,183 @@ app.get(
 );
 
 
+
+// ADMIN - GET DRINK SALES HISTORY
+app.get("/api/admin/drink-sales", authenticateJWT, requireAdmin, async (req, res) => {
+  try {
+    const { period = "all", from, to } = req.query;
+
+    let startDate = null;
+    let endDate = null;
+
+    const now = new Date();
+
+    // TODAY
+    if (period === "today") {
+      startDate = new Date(now);
+      startDate.setHours(0, 0, 0, 0);
+
+      endDate = new Date(now);
+      endDate.setHours(23, 59, 59, 999);
+    }
+
+    // THIS WEEK (Monday to Sunday)
+    else if (period === "week") {
+      startDate = new Date(now);
+      const day = startDate.getDay();
+      const difference = day === 0 ? 6 : day - 1;
+
+      startDate.setDate(startDate.getDate() - difference);
+      startDate.setHours(0, 0, 0, 0);
+
+      endDate = new Date(startDate);
+      endDate.setDate(endDate.getDate() + 7);
+      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+    }
+
+    // THIS MONTH
+    else if (period === "month") {
+      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+      endDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+    }
+
+    // THIS YEAR
+    else if (period === "year") {
+      startDate = new Date(now.getFullYear(), 0, 1);
+      endDate = new Date(now.getFullYear() + 1, 0, 1);
+      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+    }
+
+    // CUSTOM DATE RANGE
+    else if (period === "custom") {
+      if (!from || !to) {
+        return res.status(400).json({
+          success: false,
+          message: "Please select both a start date and an end date."
+        });
+      }
+
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(to)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid date format."
+        });
+      }
+
+      startDate = new Date(`${from}T00:00:00`);
+      endDate = new Date(`${to}T23:59:59.999`);
+
+      if (
+        Number.isNaN(startDate.getTime()) ||
+        Number.isNaN(endDate.getTime()) ||
+        startDate.toISOString().slice(0, 10) !== from ||
+        endDate.toISOString().slice(0, 10) !== to ||
+        startDate > endDate
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid date range."
+        });
+      }
+    }
+
+    // BUILD DATABASE QUERY
+    const query = {};
+
+    if (startDate && endDate) {
+      query.createdAt = {
+        $gte: startDate,
+        $lte: endDate
+      };
+    }
+
+    const sales = await DrinkSale.find(query)
+      .populate("recordedBy", "fullName role")
+      .sort({ createdAt: -1 });
+
+    res.json({
+      success: true,
+      total: sales.length,
+      sales
+    });
+
+  } catch (error) {
+    console.error("Drink sales history error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to load drink sales history."
+    });
+  }
+});
+
+
+
+// ADMIN - GET DRINK REVENUE
+app.get(
+  "/api/admin/drink-revenue",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      // Get all paid drink sales
+      const sales = await DrinkSale.find({
+        paymentStatus: "paid"
+      });
+
+      // Calculate total revenue
+      const totalRevenue = sales.reduce(
+        (total, sale) => total + sale.totalAmount,
+        0
+      );
+
+      // Calculate total quantity sold
+      const totalItemsSold = sales.reduce(
+        (total, sale) => total + sale.quantity,
+        0
+      );
+
+      // Find best-selling drink
+      const bestSelling = await DrinkSale.aggregate([
+        { $match: { paymentStatus: "paid" } },
+        {
+          $group: {
+            _id: "$drinkName",
+            quantitySold: { $sum: "$quantity" },
+            revenue: { $sum: "$totalAmount" }
+          }
+        },
+        { $sort: { quantitySold: -1 } },
+        { $limit: 1 }
+      ]);
+
+      res.json({
+        success: true,
+        totalRevenue,
+        totalItemsSold,
+        totalTransactions: sales.length,
+        bestSellingDrink: bestSelling.length
+          ? bestSelling[0]
+          : null
+      });
+
+    } catch (error) {
+      console.error("Drink revenue error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to load drink revenue."
+      });
+    }
+  }
+);
+
+
+
 // ==========================================
 // DRINK ROUTES
 // ==========================================
