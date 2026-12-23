@@ -426,7 +426,7 @@ app.post("/api/food-sales", authenticateJWT, async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: "Food purchase recorded successfully.",
+      message: "Food saved successfully.",
       sale
     });
 
@@ -445,35 +445,123 @@ app.post("/api/food-sales", authenticateJWT, async (req, res) => {
 // ADMIN FOOD REVENUE SUMMARY
 // =====
 // ========================================
+
 // ADMIN - GET FOOD SALES HISTORY
-// ========================================
+app.get("/api/admin/food-sales", authenticateJWT, requireAdmin, async (req, res) => {
+  try {
+    const { period = "all", from, to } = req.query;
 
-app.get(
-  "/api/admin/food-sales",
-  authenticateJWT,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const sales = await FoodSale.find()
-        .populate("recordedBy", "fullName role")
-        .sort({ createdAt: -1 });
+    let startDate = null;
+    let endDate = null;
 
-      res.json({
-        success: true,
-        total: sales.length,
-        sales
-      });
+    const now = new Date();
 
-    } catch (error) {
-      console.error("Food sales history error:", error);
+    // TODAY
+    if (period === "today") {
+      startDate = new Date(now);
+      startDate.setHours(0, 0, 0, 0);
 
-      res.status(500).json({
-        success: false,
-        message: "Failed to load food sales history."
-      });
+      endDate = new Date(now);
+      endDate.setHours(23, 59, 59, 999);
     }
+
+    // THIS WEEK (Monday to Sunday)
+    else if (period === "week") {
+      startDate = new Date(now);
+      const day = startDate.getDay();
+      const difference = day === 0 ? 6 : day - 1;
+
+      startDate.setDate(startDate.getDate() - difference);
+      startDate.setHours(0, 0, 0, 0);
+
+      endDate = new Date(startDate);
+      endDate.setDate(endDate.getDate() + 7);
+      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+    }
+
+    // THIS MONTH
+    else if (period === "month") {
+      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+      endDate = new Date(
+        now.getFullYear(),
+        now.getMonth() + 1,
+        1
+      );
+      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+    }
+
+    // THIS YEAR
+    else if (period === "year") {
+      startDate = new Date(now.getFullYear(), 0, 1);
+      endDate = new Date(now.getFullYear() + 1, 0, 1);
+      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+    }
+
+    // CUSTOM DATE RANGE
+    else if (period === "custom") {
+      if (!from || !to) {
+        return res.status(400).json({
+          success: false,
+          message: "Please select both a start date and an end date."
+        });
+      }
+
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(to)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid date format."
+        });
+      }
+
+      startDate = new Date(`${from}T00:00:00`);
+      endDate = new Date(`${to}T23:59:59.999`);
+
+      if (
+        Number.isNaN(startDate.getTime()) ||
+        Number.isNaN(endDate.getTime()) ||
+        startDate.toISOString().slice(0, 10) !== from ||
+        endDate.toISOString().slice(0, 10) !== to ||
+        startDate > endDate
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid date range."
+        });
+      }
+    }
+
+    // BUILD DATABASE QUERY
+    const query = {};
+
+    if (startDate && endDate) {
+      query.createdAt = {
+        $gte: startDate,
+        $lte: endDate
+      };
+    }
+
+    const sales = await FoodSale.find(query)
+      .populate("recordedBy", "fullName role")
+      .sort({ createdAt: -1 });
+
+    res.json({
+      success: true,
+      total: sales.length,
+      sales
+    });
+
+  } catch (error) {
+    console.error("Food sales history error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to load food sales history."
+    });
   }
-);
+});
 
 
 app.get(
