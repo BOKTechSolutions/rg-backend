@@ -25,6 +25,7 @@ const Drink = require("./models/drink");
 const ShopItem = require("./models/shopItem");
 const Expense = require("./models/expense");
 const Activity = require("./models/activity");
+const FoodSale = require('./models/foodSale');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -334,24 +335,44 @@ app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
 // ==========================================
 // FOOD ROUTES
 // ==========================================
-
 app.post("/api/foods", authenticateJWT, async (req, res) => {
   try {
+    const { name, price, quantity } = req.body;
+
+    // Validate required fields
+    if (
+      !name ||
+      price === undefined ||
+      quantity === undefined ||
+      !Number.isFinite(Number(price)) ||
+      !Number.isInteger(Number(quantity)) ||
+      Number(price) < 0 ||
+      Number(quantity) < 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid food name, price and quantity."
+      });
+    }
+
     const food = new Food({
-      ...req.body,
+      name: name.trim(),
+      price: Number(price),
+      quantity: Number(quantity),
       userId: req.userId
     });
 
     const savedFood = await food.save();
 
     await User.findByIdAndUpdate(req.userId, {
-      $push: { foods: savedFood._id }
+      $addToSet: { foods: savedFood._id }
     });
 
     res.status(201).json({
       success: true,
-      message: "Food saved.",
-      foodId: savedFood._id
+      message: "Food saved successfully.",
+      foodId: savedFood._id,
+      food: savedFood
     });
 
   } catch (error) {
@@ -363,6 +384,156 @@ app.post("/api/foods", authenticateJWT, async (req, res) => {
     });
   }
 });
+
+
+// ==========================================
+// RECORD FOOD SALE
+// ==========================================
+
+
+app.post("/api/food-sales", authenticateJWT, async (req, res) => {
+  try {
+    const { name, price, quantity } = req.body;
+
+    if (
+      !name ||
+      !Number.isFinite(Number(price)) ||
+      Number(price) <= 0 ||
+      !Number.isInteger(Number(quantity)) ||
+      Number(quantity) < 1
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid food name, price and quantity."
+      });
+    }
+
+    const saleQuantity = Number(quantity);
+    const unitPrice = Number(price);
+    const totalAmount = unitPrice * saleQuantity;
+
+    const sale = new FoodSale({
+      foodName: name.trim(),
+      quantity: saleQuantity,
+      unitPrice,
+      totalAmount,
+      paymentStatus: "paid",
+      paymentMethod: req.body.paymentMethod || "Not specified",
+      recordedBy: req.userId
+    });
+
+    await sale.save();
+
+    res.status(201).json({
+      success: true,
+      message: "Food purchase recorded successfully.",
+      sale
+    });
+
+  } catch (error) {
+    console.error("Food sale error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to record food purchase."
+    });
+  }
+});
+
+
+// ==========================================
+// ADMIN FOOD REVENUE SUMMARY
+// =====
+// ========================================
+// ADMIN - GET FOOD SALES HISTORY
+// ========================================
+
+app.get(
+  "/api/admin/food-sales",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const sales = await FoodSale.find()
+        .populate("recordedBy", "fullName role")
+        .sort({ createdAt: -1 });
+
+      res.json({
+        success: true,
+        total: sales.length,
+        sales
+      });
+
+    } catch (error) {
+      console.error("Food sales history error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to load food sales history."
+      });
+    }
+  }
+);
+
+
+app.get(
+  "/api/admin/food-revenue",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      // Get all paid food sales
+      const sales = await FoodSale.find({
+        paymentStatus: "paid"
+      });
+
+      // Calculate total revenue
+      const totalRevenue = sales.reduce(
+        (total, sale) => total + sale.totalAmount,
+        0
+      );
+
+      // Calculate total quantity sold
+      const totalItemsSold = sales.reduce(
+        (total, sale) => total + sale.quantity,
+        0
+      );
+
+      // Find best-selling food
+      const bestSelling = await FoodSale.aggregate([
+        { $match: { paymentStatus: "paid" } },
+        {
+          $group: {
+            _id: "$foodName",
+            quantitySold: { $sum: "$quantity" },
+            revenue: { $sum: "$totalAmount" }
+          }
+        },
+        { $sort: { quantitySold: -1 } },
+        { $limit: 1 }
+      ]);
+
+      res.json({
+        success: true,
+        totalRevenue,
+        totalItemsSold,
+        totalTransactions: sales.length,
+        bestSellingFood: bestSelling.length
+          ? bestSelling[0]
+          : null
+      });
+
+    } catch (error) {
+      console.error("Food revenue error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to load food revenue."
+      });
+    }
+  }
+);
+
 
 // ==========================================
 // DRINK ROUTES
