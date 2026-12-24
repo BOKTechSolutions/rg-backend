@@ -27,6 +27,7 @@ const Expense = require("./models/expense");
 const Activity = require("./models/activity");
 const FoodSale = require('./models/foodSale');
 const DrinkSale = require('./models/drinkSale');
+const ShopSale = require('./models/ShopSale');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -495,6 +496,61 @@ app.post("/api/drink-sales", authenticateJWT, async (req, res) => {
 });
 
 
+
+// RECORD SHOP PURCHASE
+app.post("/api/shop-sales", authenticateJWT, async (req, res) => {
+  try {
+    const { name, price, quantity, paymentMethod } = req.body;
+
+    if (
+      !name ||
+      !Number.isFinite(Number(price)) ||
+      Number(price) <= 0 ||
+      !Number.isInteger(Number(quantity)) ||
+      Number(quantity) < 1 ||
+      !paymentMethod
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid shop item name, price, quantity and payment method."
+      });
+    }
+
+    const saleQuantity = Number(quantity);
+    const unitPrice = Number(price);
+    const totalAmount = unitPrice * saleQuantity;
+
+    const sale = new ShopSale({
+      itemName: name.trim(),
+      quantity: saleQuantity,
+      unitPrice,
+      totalAmount,
+      paymentStatus: "paid",
+      paymentMethod,
+      recordedBy: req.userId
+    });
+
+    await sale.save();
+
+    res.status(201).json({
+      success: true,
+      message: "Shop purchase recorded successfully.",
+      sale
+    });
+
+  } catch (error) {
+    console.error("Shop sale error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to record shop purchase."
+    });
+  }
+});
+
+
+
+
 // ==========================================
 // ADMIN FOOD REVENUE SUMMARY
 // =====
@@ -791,7 +847,118 @@ app.get("/api/admin/drink-sales", authenticateJWT, requireAdmin, async (req, res
   }
 });
 
+// ADMIN - GET SHOP SALES HISTORY
+app.get("/api/admin/shop-sales", authenticateJWT, requireAdmin, async (req, res) => {
+  try {
+    const { period = "all", from, to } = req.query;
 
+    let startDate = null;
+    let endDate = null;
+
+    const now = new Date();
+
+    // TODAY
+    if (period === "today") {
+      startDate = new Date(now);
+      startDate.setHours(0, 0, 0, 0);
+
+      endDate = new Date(now);
+      endDate.setHours(23, 59, 59, 999);
+    }
+
+    // THIS WEEK
+    else if (period === "week") {
+      startDate = new Date(now);
+      const day = startDate.getDay();
+      const difference = day === 0 ? 6 : day - 1;
+
+      startDate.setDate(startDate.getDate() - difference);
+      startDate.setHours(0, 0, 0, 0);
+
+      endDate = new Date(startDate);
+      endDate.setDate(endDate.getDate() + 7);
+      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+    }
+
+    // THIS MONTH
+    else if (period === "month") {
+      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+      endDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+    }
+
+    // THIS YEAR
+    else if (period === "year") {
+      startDate = new Date(now.getFullYear(), 0, 1);
+      endDate = new Date(now.getFullYear() + 1, 0, 1);
+      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+    }
+
+    // CUSTOM DATE RANGE
+    else if (period === "custom") {
+      if (!from || !to) {
+        return res.status(400).json({
+          success: false,
+          message: "Please select both a start date and an end date."
+        });
+      }
+
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(to)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid date format."
+        });
+      }
+
+      startDate = new Date(`${from}T00:00:00`);
+      endDate = new Date(`${to}T23:59:59.999`);
+
+      if (
+        Number.isNaN(startDate.getTime()) ||
+        Number.isNaN(endDate.getTime()) ||
+        startDate.toISOString().slice(0, 10) !== from ||
+        endDate.toISOString().slice(0, 10) !== to ||
+        startDate > endDate
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid date range."
+        });
+      }
+    }
+
+    // BUILD DATABASE QUERY
+    const query = {};
+
+    if (startDate && endDate) {
+      query.createdAt = {
+        $gte: startDate,
+        $lte: endDate
+      };
+    }
+
+    const sales = await ShopSale.find(query)
+      .populate("recordedBy", "fullName role")
+      .sort({ createdAt: -1 });
+
+    res.json({
+      success: true,
+      total: sales.length,
+      sales
+    });
+
+  } catch (error) {
+    console.error("Shop sales history error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to load shop sales history."
+    });
+  }
+});
 
 // ADMIN - GET DRINK REVENUE
 app.get(
@@ -847,6 +1014,66 @@ app.get(
       res.status(500).json({
         success: false,
         message: "Failed to load drink revenue."
+      });
+    }
+  }
+);
+
+
+// ADMIN - GET SHOP REVENUE
+app.get(
+  "/api/admin/shop-revenue",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      // Get all paid shop sales
+      const sales = await ShopSale.find({
+        paymentStatus: "paid"
+      });
+
+      // Calculate total revenue
+      const totalRevenue = sales.reduce(
+        (total, sale) => total + sale.totalAmount,
+        0
+      );
+
+      // Calculate total quantity sold
+      const totalItemsSold = sales.reduce(
+        (total, sale) => total + sale.quantity,
+        0
+      );
+
+      // Find best-selling shop item
+      const bestSelling = await ShopSale.aggregate([
+        { $match: { paymentStatus: "paid" } },
+        {
+          $group: {
+            _id: "$itemName",
+            quantitySold: { $sum: "$quantity" },
+            revenue: { $sum: "$totalAmount" }
+          }
+        },
+        { $sort: { quantitySold: -1 } },
+        { $limit: 1 }
+      ]);
+
+      res.json({
+        success: true,
+        totalRevenue,
+        totalItemsSold,
+        totalTransactions: sales.length,
+        bestSellingShopItem: bestSelling.length
+          ? bestSelling[0]
+          : null
+      });
+
+    } catch (error) {
+      console.error("Shop revenue error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to load shop revenue."
       });
     }
   }
