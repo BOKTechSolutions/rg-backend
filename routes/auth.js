@@ -184,7 +184,8 @@ router.get("/me", authenticateToken, async (req, res) => {
         _id: user._id,
         fullName: user.fullName,
         email: user.email,
-        role: user.role
+        role: user.role,
+        profileImage: user.profileImage || ""
       }
     });
 
@@ -198,6 +199,7 @@ router.get("/me", authenticateToken, async (req, res) => {
   }
 });
 
+
 // ========================================
 // EXPORT ROUTER
 // ========================================
@@ -205,20 +207,3 @@ router.get("/me", authenticateToken, async (req, res) => {
 module.exports = router;
 
 
-// ========================================
-// GET CURRENT AUTHENTICATED USER
-// ========================================
-
-router.get("/me", authenticateToken, (req, res) => {
-
-  return res.status(200).json({
-    success: true,
-    user: {
-      _id: req.user._id,
-      fullName: req.user.fullName,
-      email: req.user.email,
-      role: req.user.role
-    }
-  });
-
-});
