@@ -1080,6 +1080,208 @@ app.get(
 );
 
 
+// ==========================================
+// ADMIN REPORTS & ANALYTICS
+// ==========================================
+
+app.get(
+  "/api/admin/reports",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const timeZone = "Africa/Accra";
+      const { period = "month", from, to } = req.query;
+
+      // Convert a Ghana calendar date into its UTC equivalent.
+      const ghanaDateToUTC = (year, month, day) => {
+        const date = new Date(Date.UTC(year, month - 1, day));
+        return new Date(date.getTime());
+      };
+
+      const getGhanaDate = (date) => {
+        const parts = new Intl.DateTimeFormat("en-GB", {
+          timeZone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit"
+        }).formatToParts(date);
+
+        return Object.fromEntries(
+          parts
+            .filter(part => part.type !== "literal")
+            .map(part => [part.type, Number(part.value)])
+        );
+      };
+
+      // Ghana uses UTC+0, so calendar boundaries are UTC boundaries.
+      const today = getGhanaDate(new Date());
+
+      let startDate = null;
+      let endDate = null;
+
+      const todayStart = ghanaDateToUTC(
+        today.year, today.month, today.day
+      );
+
+      const addDays = (date, days) => {
+        const result = new Date(date);
+        result.setUTCDate(result.getUTCDate() + days);
+        return result;
+      };
+
+      if (period === "today") {
+        startDate = todayStart;
+        endDate = addDays(todayStart, 1);
+      } else if (period === "week") {
+        const day = new Date(todayStart).getUTCDay();
+        const mondayOffset = day === 0 ? -6 : 1 - day;
+
+        startDate = addDays(todayStart, mondayOffset);
+        endDate = addDays(startDate, 7);
+      } else if (period === "month") {
+        startDate = new Date(Date.UTC(today.year, today.month - 1, 1));
+        endDate = new Date(Date.UTC(today.year, today.month, 1));
+      } else if (period === "year") {
+        startDate = new Date(Date.UTC(today.year, 0, 1));
+        endDate = new Date(Date.UTC(today.year + 1, 0, 1));
+      } else if (period === "custom") {
+        const validDate = value =>
+          /^\d{4}-\d{2}-\d{2}$/.test(value || "") &&
+          !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+          new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
+        if (!validDate(from) || !validDate(to) || from > to) {
+          return res.status(400).json({
+            success: false,
+            message: "Please provide a valid custom date range."
+          });
+        }
+
+        startDate = new Date(`${from}T00:00:00Z`);
+        endDate = addDays(new Date(`${to}T00:00:00Z`), 1);
+      } else if (period !== "all") {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid report period."
+        });
+      }
+
+      const dateFilter = startDate
+        ? { createdAt: { $gte: startDate, $lt: endDate } }
+        : {};
+
+      const paymentDateFilter = startDate
+        ? { $gte: startDate, $lt: endDate }
+        : null;
+
+      const [
+        bookingRevenueResult,
+        foodSales,
+        drinkSales,
+        shopSales,
+        expenses,
+        totalBookings
+      ] = await Promise.all([
+
+        // Room revenue: individual payments received in the period.
+        Booking.aggregate([
+          { $unwind: "$payments" },
+          ...(paymentDateFilter
+            ? [{ $match: { "payments.paymentDate": paymentDateFilter } }]
+            : []),
+          {
+            $group: {
+              _id: null,
+              total: { $sum: "$payments.amount" }
+            }
+          }
+        ]),
+
+        // Paid food sales.
+        FoodSale.find({
+          ...dateFilter,
+          paymentStatus: "paid"
+        }).select("totalAmount"),
+
+        // Paid drink sales.
+        DrinkSale.find({
+          ...dateFilter,
+          paymentStatus: "paid"
+        }).select("totalAmount"),
+
+        // Paid shop sales.
+        ShopSale.find({
+          ...dateFilter,
+          paymentStatus: "paid"
+        }).select("totalAmount"),
+
+        // Expenses recorded during the period.
+        Expense.find(dateFilter).select("amount"),
+
+        // Booked reservations only.
+        Booking.countDocuments({
+          ...dateFilter,
+          status: "booked"
+        })
+      ]);
+
+      const bookingRevenue = bookingRevenueResult[0]?.total || 0;
+
+      const foodRevenue = foodSales.reduce(
+        (sum, sale) => sum + (Number(sale.totalAmount) || 0), 0
+      );
+
+      const drinkRevenue = drinkSales.reduce(
+        (sum, sale) => sum + (Number(sale.totalAmount) || 0), 0
+      );
+
+      const shopRevenue = shopSales.reduce(
+        (sum, sale) => sum + (Number(sale.totalAmount) || 0), 0
+      );
+
+      const totalRevenue =
+        bookingRevenue + foodRevenue + drinkRevenue + shopRevenue;
+
+      const totalExpenses = expenses.reduce(
+        (sum, expense) => sum + (Number(expense.amount) || 0), 0
+      );
+
+      const netProfit = totalRevenue - totalExpenses;
+
+      res.status(200).json({
+        success: true,
+        period,
+        statistics: {
+          totalRevenue,
+          totalExpenses,
+          netProfit,
+          totalBookings
+        },
+        revenueBreakdown: {
+          bookingRevenue,
+          foodRevenue,
+          drinkRevenue,
+          shopRevenue
+        },
+        financialOverview: {
+          revenue: totalRevenue,
+          expenses: totalExpenses,
+          profit: netProfit
+        }
+      });
+
+    } catch (error) {
+      console.error("Reports API error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to generate reports."
+      });
+    }
+  }
+);
+
 
 // ==========================================
 // DRINK ROUTES
@@ -1258,47 +1460,70 @@ app.delete("/api/admin/expenses/:id", authenticateJWT, requireAdmin, async (req,
 });
 
 
-
 // ==========================================
-// ADMIN: UPDATE EXPENSE
+// ADMIN: EDIT EXPENSE
 // ==========================================
 
-app.put("/api/admin/expenses/:id", authenticateJWT, requireAdmin, async (req, res) => {
-  try {
-    const { name, category, amount, paymentMethod, description } = req.body;
+app.put(
+  "/api/admin/expenses/:id",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const {
+        name,
+        category,
+        amount,
+        paymentMethod,
+        description
+      } = req.body;
 
-    const expense = await Expense.findById(req.params.id);
+      if (
+        !name ||
+        !category ||
+        amount === undefined ||
+        !Number.isFinite(Number(amount)) ||
+        Number(amount) <= 0
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide valid expense details."
+        });
+      }
 
-    if (!expense) {
-      return res.status(404).json({
+      const expense = await Expense.findById(req.params.id);
+
+      if (!expense) {
+        return res.status(404).json({
+          success: false,
+          message: "Expense not found."
+        });
+      }
+
+      expense.name = name.trim();
+      expense.category = category;
+      expense.amount = Number(amount);
+      expense.paymentMethod = paymentMethod;
+      expense.description = description || "";
+
+      await expense.save();
+
+      res.status(200).json({
+        success: true,
+        message: "Expense updated successfully.",
+        expense
+      });
+
+    } catch (error) {
+      console.error("Update expense error:", error);
+
+      res.status(500).json({
         success: false,
-        message: "Expense not found."
+        message: "Failed to update expense."
       });
     }
-
-    if (name !== undefined) expense.name = name;
-    if (category !== undefined) expense.category = category;
-    if (amount !== undefined) expense.amount = Number(amount);
-    if (paymentMethod !== undefined) expense.paymentMethod = paymentMethod;
-    if (description !== undefined) expense.description = description;
-
-    const updatedExpense = await expense.save();
-
-    res.status(200).json({
-      success: true,
-      message: "Expense updated successfully.",
-      expense: updatedExpense
-    });
-
-  } catch (error) {
-    console.error("Update expense error:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update expense."
-    });
   }
-});
+);
 
 // ==========================================
 // ADMIN DASHBOARD STATISTICS
