@@ -1283,6 +1283,230 @@ app.get(
 );
 
 
+
+// ========================================
+// ADMIN DETAILED TRANSACTIONS API
+// ========================================
+
+app.get(
+  "/api/admin/transactions",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { period = "month", from, to } = req.query;
+
+      let startDate = null;
+      let endDate = null;
+
+      const now = new Date();
+
+      const today = new Date(Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate()
+      ));
+
+      const addDays = (date, days) => {
+        const result = new Date(date);
+        result.setUTCDate(result.getUTCDate() + days);
+        return result;
+      };
+
+      if (period === "today") {
+        startDate = today;
+        endDate = addDays(today, 1);
+      } else if (period === "week") {
+        const day = today.getUTCDay();
+        const offset = day === 0 ? -6 : 1 - day;
+
+        startDate = addDays(today, offset);
+        endDate = addDays(startDate, 7);
+      } else if (period === "month") {
+        startDate = new Date(Date.UTC(
+          today.getUTCFullYear(),
+          today.getUTCMonth(),
+          1
+        ));
+
+        endDate = new Date(Date.UTC(
+          today.getUTCFullYear(),
+          today.getUTCMonth() + 1,
+          1
+        ));
+      } else if (period === "year") {
+        startDate = new Date(Date.UTC(
+          today.getUTCFullYear(), 0, 1
+        ));
+
+        endDate = new Date(Date.UTC(
+          today.getUTCFullYear() + 1, 0, 1
+        ));
+      } else if (period === "custom") {
+        const validDate = value =>
+          /^\d{4}-\d{2}-\d{2}$/.test(value || "") &&
+          !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+          new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
+        if (!validDate(from) || !validDate(to) || from > to) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid custom date range."
+          });
+        }
+
+        startDate = new Date(`${from}T00:00:00Z`);
+        endDate = addDays(new Date(`${to}T00:00:00Z`), 1);
+      } else if (period !== "all") {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid report period."
+        });
+      }
+
+      const dateFilter = startDate
+        ? { createdAt: { $gte: startDate, $lt: endDate } }
+        : {};
+
+      const paymentMatch = startDate
+        ? {
+            "payments.paymentDate": {
+              $gte: startDate,
+              $lt: endDate
+            }
+          }
+        : {};
+
+      const [
+        bookings,
+        foodSales,
+        drinkSales,
+        shopSales,
+        expenses
+      ] = await Promise.all([
+
+        Booking.find({
+          ...paymentMatch,
+          "payments.0": { $exists: true }
+        }).select("clientName roomBooked payments"),
+
+        FoodSale.find({
+          ...dateFilter,
+          paymentStatus: "paid"
+        }).select("foodName quantity totalAmount paymentMethod createdAt"),
+
+        DrinkSale.find({
+          ...dateFilter,
+          paymentStatus: "paid"
+        }).select("drinkName quantity totalAmount paymentMethod createdAt"),
+
+        ShopSale.find({
+          ...dateFilter,
+          paymentStatus: "paid"
+        }).select("itemName quantity totalAmount paymentMethod createdAt"),
+
+        Expense.find(dateFilter).select(
+          "name category amount paymentMethod description createdAt"
+        )
+      ]);
+
+      const transactions = [];
+
+      // Room booking payments
+      bookings.forEach(booking => {
+        booking.payments.forEach(payment => {
+
+          if (startDate &&
+              (payment.paymentDate < startDate ||
+               payment.paymentDate >= endDate)) {
+            return;
+          }
+
+          transactions.push({
+            date: payment.paymentDate,
+            type: "Room Payment",
+            category: "Booking",
+            customer: booking.clientName || "Guest",
+            description: `Room: ${booking.roomBooked || "N/A"}${payment.note ? " - " + payment.note : ""}`,
+            paymentMethod: payment.paymentMethod || "N/A",
+            amount: Number(payment.amount) || 0
+          });
+        });
+      });
+
+      // Food sales
+      foodSales.forEach(sale => {
+        transactions.push({
+          date: sale.createdAt,
+          type: "Food Sale",
+          category: "Food",
+          customer: "Customer",
+          description: `${sale.foodName} (Qty: ${sale.quantity})`,
+          paymentMethod: sale.paymentMethod || "N/A",
+          amount: Number(sale.totalAmount) || 0
+        });
+      });
+
+      // Drink sales
+      drinkSales.forEach(sale => {
+        transactions.push({
+          date: sale.createdAt,
+          type: "Drink Sale",
+          category: "Drinks",
+          customer: "Customer",
+          description: `${sale.drinkName} (Qty: ${sale.quantity})`,
+          paymentMethod: sale.paymentMethod || "N/A",
+          amount: Number(sale.totalAmount) || 0
+        });
+      });
+
+      // Shop sales
+      shopSales.forEach(sale => {
+        transactions.push({
+          date: sale.createdAt,
+          type: "Shop Sale",
+          category: "Shop",
+          customer: "Customer",
+          description: `${sale.itemName} (Qty: ${sale.quantity})`,
+          paymentMethod: sale.paymentMethod || "N/A",
+          amount: Number(sale.totalAmount) || 0
+        });
+      });
+
+      // Expenses
+      expenses.forEach(expense => {
+        transactions.push({
+          date: expense.createdAt,
+          type: "Expense",
+          category: expense.category,
+          customer: "-",
+          description: `${expense.name}${expense.description ? " - " + expense.description : ""}`,
+          paymentMethod: expense.paymentMethod || "N/A",
+          amount: Number(expense.amount) || 0
+        });
+      });
+
+      transactions.sort(
+        (a, b) => new Date(b.date) - new Date(a.date)
+      );
+
+      res.status(200).json({
+        success: true,
+        count: transactions.length,
+        transactions
+      });
+
+    } catch (error) {
+      console.error("Detailed transactions API error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to load detailed transactions."
+      });
+    }
+  }
+);
+
 // ==========================================
 // DRINK ROUTES
 // ==========================================
