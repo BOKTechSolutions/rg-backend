@@ -1147,14 +1147,28 @@ app.post("/api/shop", authenticateJWT, async (req, res) => {
   }
 });
 
+
 // ==========================================
 // EXPENSE ROUTES
 // ==========================================
 
 app.post("/api/expenses", authenticateJWT, async (req, res) => {
   try {
+    const { name, category, amount, paymentMethod, description } = req.body;
+
+    if (!name || !category || !amount || Number(amount) <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid expense name, category and amount."
+      });
+    }
+
     const expense = new Expense({
-      ...req.body,
+      name,
+      category,
+      amount: Number(amount),
+      paymentMethod,
+      description,
       userId: req.userId
     });
 
@@ -1166,7 +1180,7 @@ app.post("/api/expenses", authenticateJWT, async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: "Expense saved.",
+      message: "Expense saved successfully.",
       expenseId: savedExpense._id
     });
 
@@ -1176,6 +1190,112 @@ app.post("/api/expenses", authenticateJWT, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to save expense."
+    });
+  }
+});
+
+
+
+// ==========================================
+// ADMIN: GET ALL EXPENSES
+// ==========================================
+
+app.get("/api/admin/expenses", authenticateJWT, requireAdmin, async (req, res) => {
+  try {
+    const expenses = await Expense.find()
+      .populate("userId", "fullName email")
+      .sort({ createdAt: -1 });
+
+    res.status(200).json({
+      success: true,
+      expenses
+    });
+
+  } catch (error) {
+    console.error("Fetch expenses error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to retrieve expenses."
+    });
+  }
+});
+
+
+
+// ==========================================
+// ADMIN: DELETE EXPENSE
+// ==========================================
+
+app.delete("/api/admin/expenses/:id", authenticateJWT, requireAdmin, async (req, res) => {
+  try {
+    const expense = await Expense.findByIdAndDelete(req.params.id);
+
+    if (!expense) {
+      return res.status(404).json({
+        success: false,
+        message: "Expense not found."
+      });
+    }
+
+    await User.findByIdAndUpdate(expense.userId, {
+      $pull: { expenses: expense._id }
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Expense deleted successfully."
+    });
+
+  } catch (error) {
+    console.error("Delete expense error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to delete expense."
+    });
+  }
+});
+
+
+
+// ==========================================
+// ADMIN: UPDATE EXPENSE
+// ==========================================
+
+app.put("/api/admin/expenses/:id", authenticateJWT, requireAdmin, async (req, res) => {
+  try {
+    const { name, category, amount, paymentMethod, description } = req.body;
+
+    const expense = await Expense.findById(req.params.id);
+
+    if (!expense) {
+      return res.status(404).json({
+        success: false,
+        message: "Expense not found."
+      });
+    }
+
+    if (name !== undefined) expense.name = name;
+    if (category !== undefined) expense.category = category;
+    if (amount !== undefined) expense.amount = Number(amount);
+    if (paymentMethod !== undefined) expense.paymentMethod = paymentMethod;
+    if (description !== undefined) expense.description = description;
+
+    const updatedExpense = await expense.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Expense updated successfully.",
+      expense: updatedExpense
+    });
+
+  } catch (error) {
+    console.error("Update expense error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to update expense."
     });
   }
 });
