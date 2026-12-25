@@ -46,15 +46,17 @@ isActive: {
   default: true
 },
 
+// Securely hashed attendance PIN
+attendancePinHash: {
+  type: String,
+  default: null,
+  select: false
+},
+
 twoFactorEnabled: {
   type: Boolean,
   default: false
 },
-
-  twoFactorEnabled: {
-    type: Boolean,
-    default: false
-  },
 
   bookings: [{
     type: mongoose.Schema.Types.ObjectId,

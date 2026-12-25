@@ -13,9 +13,11 @@ const cookieParser = require("cookie-parser");
 const path = require("path");
 const jwt = require("jsonwebtoken");
 
+
 // ROUTES
 const authRoutes = require("./routes/auth");
 const userRoutes = require("./routes/userRoutes");
+
 
 // MODELS
 const User = require("./models/User");
@@ -28,6 +30,8 @@ const Activity = require("./models/activity");
 const FoodSale = require('./models/foodSale');
 const DrinkSale = require('./models/drinkSale');
 const ShopSale = require('./models/ShopSale');
+const Attendance = require("./models/attendance");
+const bcrypt = require("bcryptjs");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -2731,6 +2735,624 @@ app.get(
   }
 );
 
+// ==========================================
+// ATTENDANCE ROUTES
+// ==========================================
+
+// Ghana date in YYYY-MM-DD format
+function getGhanaDateString(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Accra",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+
+  const values = {};
+  parts.forEach(part => {
+    values[part.type] = part.value;
+  });
+
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+// Basic public PIN-attempt protection.
+// Note: this is in-memory and resets when the server restarts.
+const attendancePinAttempts = new Map();
+
+function getAttendanceAttemptKey(req, staffId) {
+  return `${req.ip}:${staffId}`;
+}
+
+function isAttendancePinBlocked(req, staffId) {
+  const key = getAttendanceAttemptKey(req, staffId);
+  const attempt = attendancePinAttempts.get(key);
+
+  if (!attempt) return false;
+
+  if (Date.now() > attempt.blockedUntil) {
+    attendancePinAttempts.delete(key);
+    return false;
+  }
+
+  return attempt.blockedUntil > Date.now();
+}
+
+function recordAttendancePinFailure(req, staffId) {
+  const key = getAttendanceAttemptKey(req, staffId);
+  const attempt = attendancePinAttempts.get(key) || {
+    count: 0,
+    blockedUntil: 0
+  };
+
+  attempt.count += 1;
+
+  // Block for 15 minutes after 5 failed attempts
+  if (attempt.count >= 5) {
+    attempt.blockedUntil = Date.now() + 15 * 60 * 1000;
+  }
+
+  attendancePinAttempts.set(key, attempt);
+}
+
+function clearAttendancePinFailures(req, staffId) {
+  attendancePinAttempts.delete(getAttendanceAttemptKey(req, staffId));
+}
+
+// Verify a staff member's attendance PIN
+async function verifyAttendancePin(req, res, staffId, pin) {
+  if (!staffId || !/^\d{6}$/.test(String(pin || ""))) {
+    res.status(400).json({
+      success: false,
+      message: "Please provide a valid staff ID and 6-digit PIN."
+    });
+    return null;
+  }
+
+  if (isAttendancePinBlocked(req, staffId)) {
+    res.status(429).json({
+      success: false,
+      message: "Too many incorrect PIN attempts. Please try again in 15 minutes."
+    });
+    return null;
+  }
+
+  const staff = await User.findOne({
+    _id: staffId,
+    role: "staff",
+    isActive: true
+  }).select("+attendancePinHash");
+
+  if (!staff || !staff.attendancePinHash) {
+    res.status(400).json({
+      success: false,
+      message: "Staff account not found or attendance PIN has not been set."
+    });
+    return null;
+  }
+
+  const pinMatches = await bcrypt.compare(
+    String(pin),
+    staff.attendancePinHash
+  );
+
+  if (!pinMatches) {
+    recordAttendancePinFailure(req, staffId);
+
+    res.status(401).json({
+      success: false,
+      message: "Incorrect attendance PIN."
+    });
+    return null;
+  }
+
+  clearAttendancePinFailures(req, staffId);
+  return staff;
+}
+
+
+// ------------------------------------------
+// PUBLIC: GET ACTIVE STAFF FOR ATTENDANCE
+// ------------------------------------------
+
+app.get("/api/attendance/staff", async (req, res) => {
+  try {
+    const staff = await User.find({
+      role: "staff",
+      isActive: true
+    })
+      .select("fullName")
+      .sort({ fullName: 1 })
+      .lean();
+
+    res.status(200).json({
+      success: true,
+      staff: staff.map(person => ({
+        _id: person._id,
+        fullName: person.fullName
+      }))
+    });
+
+  } catch (error) {
+    console.error("Attendance staff list error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to load staff list."
+    });
+  }
+});
+
+
+// ------------------------------------------
+// PROTECTED: STAFF SET THEIR OWN PIN
+// ------------------------------------------
+
+app.post("/api/attendance/set-pin", authenticateJWT, async (req, res) => {
+  try {
+    const { pin } = req.body;
+
+    if (!/^\d{6}$/.test(String(pin || ""))) {
+      return res.status(400).json({
+        success: false,
+        message: "Your attendance PIN must contain exactly 6 digits."
+      });
+    }
+
+    const staff = await User.findById(req.userId);
+
+    if (!staff || staff.role !== "staff" || !staff.isActive) {
+      return res.status(403).json({
+        success: false,
+        message: "Only active staff members can set an attendance PIN."
+      });
+    }
+
+    staff.attendancePinHash = await bcrypt.hash(String(pin), 10);
+    await staff.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Your attendance PIN has been saved."
+    });
+
+  } catch (error) {
+    console.error("Set attendance PIN error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to save attendance PIN."
+    });
+  }
+});
+
+
+// ------------------------------------------
+// PUBLIC: STAFF CLOCK IN
+// ------------------------------------------
+
+app.post("/api/attendance/clock-in", async (req, res) => {
+  try {
+    const { staffId, pin, shift } = req.body;
+
+    if (!["day", "night"].includes(shift)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select either the day or night shift."
+      });
+    }
+
+    const staff = await verifyAttendancePin(req, res, staffId, pin);
+
+    if (!staff) return;
+
+    const now = new Date();
+    const workDate = getGhanaDateString(now);
+
+    // Ghana is UTC+0. The workDate is the date the shift starts.
+    const shiftStart = new Date(
+      `${workDate}T${shift === "day" ? "06:00:00" : "18:00:00"}.000Z`
+    );
+
+    const graceEnd = new Date(
+      shiftStart.getTime() + 30 * 60 * 1000
+    );
+
+    const isLate = now > graceEnd;
+
+    const lateMinutes = isLate
+      ? Math.ceil((now.getTime() - graceEnd.getTime()) / 60000)
+      : 0;
+
+    const existingRecord = await Attendance.findOne({
+      staffId: staff._id,
+      shift,
+      workDate
+    });
+
+    if (existingRecord) {
+      return res.status(409).json({
+        success: false,
+        message: existingRecord.clockOut
+          ? "Attendance has already been completed for this shift."
+          : "You are already clocked in for this shift."
+      });
+    }
+
+    const attendance = await Attendance.create({
+      staffId: staff._id,
+      staffName: staff.fullName,
+      shift,
+      workDate,
+      clockIn: now,
+      isLate,
+      lateMinutes,
+      status: "on-duty"
+    });
+
+    res.status(201).json({
+      success: true,
+      message: isLate
+        ? "Clock-in recorded. You arrived late."
+        : "Clock-in recorded successfully.",
+      attendance
+    });
+
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Attendance has already been recorded for this shift."
+      });
+    }
+
+    console.error("Attendance clock-in error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to record clock-in."
+    });
+  }
+});
+
+
+// ------------------------------------------
+// PUBLIC: STAFF CLOCK OUT
+// ------------------------------------------
+
+app.post("/api/attendance/clock-out", async (req, res) => {
+  try {
+    const { staffId, pin } = req.body;
+
+    const staff = await verifyAttendancePin(req, res, staffId, pin);
+
+    if (!staff) return;
+
+    const attendance = await Attendance.findOne({
+      staffId: staff._id,
+      clockOut: null,
+      status: "on-duty"
+    }).sort({ clockIn: -1 });
+
+    if (!attendance) {
+      return res.status(404).json({
+        success: false,
+        message: "You do not have an active clock-in."
+      });
+    }
+
+    const now = new Date();
+
+    const durationMs = now.getTime() - attendance.clockIn.getTime();
+
+    if (durationMs <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Clock-out time must be after clock-in time."
+      });
+    }
+
+    attendance.clockOut = now;
+    attendance.workingHours = Number(
+      (durationMs / (1000 * 60 * 60)).toFixed(2)
+    );
+    attendance.status = attendance.isLate ? "late" : "present";
+
+    await attendance.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Clock-out recorded successfully.",
+      attendance
+    });
+
+  } catch (error) {
+    console.error("Attendance clock-out error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to record clock-out."
+    });
+  }
+});
+
+
+// ------------------------------------------
+// ADMIN: ATTENDANCE OVERVIEW
+// ------------------------------------------
+
+app.get(
+  "/api/admin/attendance/overview",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const today = getGhanaDateString();
+
+      const [onDuty, todayRecords, activeStaff] = await Promise.all([
+        Attendance.find({
+          status: "on-duty",
+          clockOut: null
+        }).sort({ clockIn: -1 }).lean(),
+
+        Attendance.find({
+          workDate: today
+        }).sort({ clockIn: -1 }).lean(),
+
+        User.countDocuments({
+          role: "staff",
+          isActive: true
+        })
+      ]);
+
+      const presentToday = todayRecords.filter(
+        record => record.clockOut !== null
+      ).length;
+
+      const lateToday = todayRecords.filter(
+        record => record.isLate
+      ).length;
+
+      res.status(200).json({
+        success: true,
+        date: today,
+        activeStaff,
+        currentlyOnDuty: onDuty.length,
+        presentToday,
+        lateToday,
+        onDuty,
+        todayRecords
+      });
+
+    } catch (error) {
+      console.error("Attendance overview error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to load attendance overview."
+      });
+    }
+  }
+);
+
+
+// ------------------------------------------
+// ADMIN: ATTENDANCE HISTORY AND FILTERS
+// ------------------------------------------
+
+app.get(
+  "/api/admin/attendance",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const {
+        period = "today",
+        staffId,
+        shift,
+        status,
+        startDate,
+        endDate
+      } = req.query;
+
+      const today = getGhanaDateString();
+      const todayDate = new Date(`${today}T00:00:00.000Z`);
+
+      let fromDate = null;
+      let toDate = today;
+
+      if (period === "today") {
+        fromDate = today;
+      } else if (period === "yesterday") {
+        const yesterday = new Date(todayDate);
+        yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+        fromDate = getGhanaDateString(yesterday);
+        toDate = fromDate;
+      } else if (period === "week" || period === "last-week") {
+        const monday = new Date(todayDate);
+        const day = monday.getUTCDay();
+        monday.setUTCDate(monday.getUTCDate() - (day === 0 ? 6 : day - 1));
+
+        if (period === "last-week") {
+          monday.setUTCDate(monday.getUTCDate() - 7);
+          const sunday = new Date(monday);
+          sunday.setUTCDate(sunday.getUTCDate() + 6);
+          toDate = getGhanaDateString(sunday);
+        }
+
+        fromDate = getGhanaDateString(monday);
+      } else if (period === "month" || period === "last-month") {
+        const monthStart = new Date(Date.UTC(
+          todayDate.getUTCFullYear(),
+          todayDate.getUTCMonth(),
+          1
+        ));
+
+        if (period === "last-month") {
+          monthStart.setUTCMonth(monthStart.getUTCMonth() - 1);
+          const lastDay = new Date(Date.UTC(
+            monthStart.getUTCFullYear(),
+            monthStart.getUTCMonth() + 1,
+            0
+          ));
+          toDate = getGhanaDateString(lastDay);
+        }
+
+        fromDate = getGhanaDateString(monthStart);
+      } else if (period === "custom") {
+        if (!startDate || !endDate) {
+          return res.status(400).json({
+            success: false,
+            message: "Please provide both startDate and endDate."
+          });
+        }
+
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(endDate) ||
+          startDate > endDate
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Please provide a valid custom date range."
+          });
+        }
+
+        fromDate = startDate;
+        toDate = endDate;
+      } else if (period === "all") {
+        fromDate = null;
+        toDate = null;
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid attendance period."
+        });
+      }
+
+      const filter = {};
+
+      if (fromDate && toDate) {
+        filter.workDate = {
+          $gte: fromDate,
+          $lte: toDate
+        };
+      }
+
+      if (staffId) filter.staffId = staffId;
+
+      if (shift && ["day", "night"].includes(shift)) {
+        filter.shift = shift;
+      }
+
+      if (
+        status &&
+        ["on-duty", "present", "late", "incomplete"].includes(status)
+      ) {
+        filter.status = status;
+      }
+
+      const records = await Attendance.find(filter)
+        .sort({ workDate: -1, clockIn: -1 })
+        .lean();
+
+      const completedRecords = records.filter(
+        record => record.clockOut
+      );
+
+      const totalHours = completedRecords.reduce(
+        (total, record) => total + Number(record.workingHours || 0),
+        0
+      );
+
+      const uniquePresentDates = new Set(
+        records.map(record => `${record.staffId}_${record.workDate}`)
+      );
+
+      res.status(200).json({
+        success: true,
+        period,
+        totalRecords: records.length,
+        totalLateArrivals: records.filter(record => record.isLate).length,
+        daysPresent: uniquePresentDates.size,
+        averageWorkingHours: completedRecords.length
+          ? Number((totalHours / completedRecords.length).toFixed(2))
+          : 0,
+        records
+      });
+
+    } catch (error) {
+      console.error("Attendance history error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to load attendance history."
+      });
+    }
+  }
+);
+
+
+
+// ------------------------------------------
+// PUBLIC: STAFF VIEW THEIR OWN ATTENDANCE
+// ------------------------------------------
+
+app.post("/api/attendance/my-history", async (req, res) => {
+  try {
+    const { staffId, pin } = req.body;
+
+    const staff = await verifyAttendancePin(req, res, staffId, pin);
+
+    if (!staff) return;
+
+    const records = await Attendance.find({
+      staffId: staff._id
+    })
+      .sort({ workDate: -1, clockIn: -1 })
+      .limit(30)
+      .lean();
+
+    const completedRecords = records.filter(
+      record => record.clockOut
+    );
+
+    const totalHours = completedRecords.reduce(
+      (total, record) => total + Number(record.workingHours || 0),
+      0
+    );
+
+    const daysPresent = new Set(
+      records.map(record => record.workDate)
+    ).size;
+
+    const lateArrivals = records.filter(
+      record => record.isLate
+    ).length;
+
+    const averageHours = completedRecords.length
+      ? Number((totalHours / completedRecords.length).toFixed(2))
+      : 0;
+
+    res.status(200).json({
+      success: true,
+      summary: {
+        daysPresent,
+        lateArrivals,
+        averageHours
+      },
+      records
+    });
+
+  } catch (error) {
+    console.error("Staff attendance history error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to load your attendance history."
+    });
+  }
+});
 
 
 
