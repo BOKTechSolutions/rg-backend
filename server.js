@@ -1950,6 +1950,39 @@ const [
 );
 
 
+// ==========================================
+// GET ALL STAFF AND ADMIN ACCOUNTS
+// GET /api/admin/staff
+// ==========================================
+
+app.get(
+  "/api/admin/staff",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const users = await User.find()
+        .select("fullName email phone role profileImage createdAt")
+        .sort({ createdAt: -1 })
+        .lean();
+
+      return res.status(200).json({
+        success: true,
+        count: users.length,
+        users
+      });
+
+    } catch (error) {
+      console.error("Load staff error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to load staff accounts."
+      });
+    }
+  }
+);
+
 
 // ==========================================
 // GET ALL BOOKINGS - ADMIN ONLY
