@@ -137,13 +137,53 @@ app.use("/api/user", authenticateJWT, userRoutes);
 // ==========================================
 // BOOKING ROUTES
 // ==========================================
-
-
-
 // ==========================================
 // CREATE BOOKING
 // WITH INITIAL PAYMENT RECORD
 // ==========================================
+// ==========================================
+// SEARCH BOOKING HISTORY
+// STAFF AND ADMIN ACCESS
+// ==========================================
+
+app.get("/api/bookings/search", authenticateJWT, async (req, res) => {
+  try {
+    const clientName = (req.query.clientName || "").trim();
+
+    if (!clientName) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a client name to search."
+      });
+    }
+
+    // Escape special characters to prevent invalid regex searches
+    const escapedName = clientName.replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&"
+    );
+
+    const bookings = await Booking.find({
+      clientName: {
+        $regex: escapedName,
+        $options: "i"
+      }
+    }).sort({ _id: -1 });
+
+    return res.status(200).json({
+      success: true,
+      bookings
+    });
+
+  } catch (error) {
+    console.error("Booking history search error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to search booking history."
+    });
+  }
+});
 
 
 app.post("/api/bookings", authenticateJWT, async (req, res) => {
@@ -2171,8 +2211,6 @@ app.patch(
   }
 );
 
-
-
 // ==========================================
 // GET ALL BOOKINGS - ADMIN ONLY
 // WITH SERVER-SIDE PAGINATION
@@ -2692,6 +2730,9 @@ app.get(
     }
   }
 );
+
+
+
 
 // ==========================================
 // 404 HANDLER
