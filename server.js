@@ -1962,7 +1962,7 @@ app.get(
   async (req, res) => {
     try {
       const users = await User.find()
-        .select("fullName email phone role profileImage createdAt")
+        .select("fullName email phone role profileImage createdAt isActive ")
         .sort({ createdAt: -1 })
         .lean();
 
@@ -1982,6 +1982,7 @@ app.get(
     }
   }
 );
+
 
 // ==========================================
 // ADMIN: UPDATE STAFF INFORMATION
@@ -2018,7 +2019,6 @@ app.put(
         });
       }
 
-      // Normalize email
       const normalizedEmail = email.trim().toLowerCase();
 
       // Find account
@@ -2029,17 +2029,14 @@ app.put(
           success: false,
           message: "Staff account not found."
         });
+      }
 
-        // Prevent administrators from editing their own account here.
+      // Prevent administrators from editing their own account
       if (String(user._id) === String(req.userId)) {
         return res.status(403).json({
           success: false,
           message: "You cannot edit your own account through Staff Management."
         });
-}
-
-
-        
       }
 
       // Check whether another account uses this email
@@ -2075,7 +2072,8 @@ app.put(
           phone: user.phone,
           role: user.role,
           profileImage: user.profileImage,
-          createdAt: user.createdAt
+          createdAt: user.createdAt,
+          isActive: user.isActive
         }
       });
 
@@ -2089,6 +2087,90 @@ app.put(
     }
   }
 );
+
+
+
+// ==========================================
+// ADMIN: ACTIVATE / DEACTIVATE STAFF ACCOUNT
+// PATCH /api/admin/staff/:id/status
+// ==========================================
+
+app.patch(
+  "/api/admin/staff/:id/status",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { isActive } = req.body;
+
+      // Validate staff ID
+      if (!mongoose.isValidObjectId(id)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid staff account ID."
+        });
+      }
+
+      // Validate requested status
+      if (typeof isActive !== "boolean") {
+        return res.status(400).json({
+          success: false,
+          message: "Account status must be true or false."
+        });
+      }
+
+      // Find account
+      const user = await User.findById(id);
+
+      if (!user) {
+        return res.status(404).json({
+          success: false,
+          message: "Staff account not found."
+        });
+      }
+
+      // Prevent administrators from deactivating themselves
+      if (
+        String(user._id) === String(req.userId) &&
+        isActive === false
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "You cannot deactivate your own account."
+        });
+      }
+
+      // Update account status
+      user.isActive = isActive;
+
+      await user.save();
+
+      return res.status(200).json({
+        success: true,
+        message: isActive
+          ? "Staff account activated successfully."
+          : "Staff account deactivated successfully.",
+        user: {
+          _id: user._id,
+          fullName: user.fullName,
+          email: user.email,
+          role: user.role,
+          isActive: user.isActive
+        }
+      });
+
+    } catch (error) {
+      console.error("Update staff status error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to update staff account status."
+      });
+    }
+  }
+);
+
 
 
 // ==========================================
