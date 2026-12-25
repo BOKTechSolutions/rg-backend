@@ -18,7 +18,7 @@ const generateToken = (user) => {
       role: user.role || "staff",
     },
     process.env.JWT_SECRET,
-    { expiresIn: "12h" }
+    { expiresIn: "12h" },
   );
 };
 
@@ -34,20 +34,20 @@ router.post("/signup", async (req, res) => {
     if (!fullName || !email || !password) {
       return res.status(400).json({
         success: false,
-        error: "All fields are required"
+        error: "All fields are required",
       });
     }
 
     const normalizedEmail = email.trim().toLowerCase();
 
     const existingUser = await User.findOne({
-      email: normalizedEmail
+      email: normalizedEmail,
     });
 
     if (existingUser) {
       return res.status(400).json({
         success: false,
-        error: "User already exists"
+        error: "User already exists",
       });
     }
 
@@ -55,7 +55,7 @@ router.post("/signup", async (req, res) => {
       fullName,
       email: normalizedEmail,
       password,
-      role: "staff"
+      role: "staff",
     });
 
     await newUser.save();
@@ -70,20 +70,18 @@ router.post("/signup", async (req, res) => {
         _id: newUser._id,
         fullName: newUser.fullName,
         email: newUser.email,
-        role: newUser.role
-      }
+        role: newUser.role,
+      },
     });
-
   } catch (error) {
     console.error("Signup error:", error);
 
     return res.status(500).json({
       success: false,
-      error: "Unable to register user"
+      error: "Unable to register user",
     });
   }
 });
-
 
 /* ============================================================
    LOGIN
@@ -98,7 +96,7 @@ router.post("/login", async (req, res) => {
     if (!email || !password) {
       return res.status(400).json({
         success: false,
-        error: "Email and password are required"
+        error: "Email and password are required",
       });
     }
 
@@ -106,26 +104,32 @@ router.post("/login", async (req, res) => {
 
     // Find user
     const user = await User.findOne({
-      email: normalizedEmail
+      email: normalizedEmail,
     });
 
     if (!user) {
       return res.status(401).json({
         success: false,
-        error: "Invalid email or password"
+        error: "Invalid email or password",
       });
     }
 
     // Verify password
-    const isMatch = await bcrypt.compare(
-      password,
-      user.password
-    );
+    const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
       return res.status(401).json({
         success: false,
-        error: "Invalid email or password"
+        error: "Invalid email or password",
+      });
+    }
+
+    // Check whether the account is active
+    if (user.isActive === false) {
+      return res.status(403).json({
+        success: false,
+        error:
+          "Your account has been deactivated. Please contact the administrator.",
       });
     }
 
@@ -135,7 +139,7 @@ router.post("/login", async (req, res) => {
     // Generate JWT token
     const token = generateToken({
       ...user.toObject(),
-      role: userRole
+      role: userRole,
     });
 
     // Successful login
@@ -147,21 +151,18 @@ router.post("/login", async (req, res) => {
         _id: user._id,
         fullName: user.fullName,
         email: user.email,
-        role: userRole
-      }
+        role: userRole,
+      },
     });
-
   } catch (error) {
     console.error("Login error:", error);
 
     return res.status(500).json({
       success: false,
-      error: "Server error during login"
+      error: "Server error during login",
     });
   }
 });
-
-
 
 // ========================================
 // GET CURRENT AUTHENTICATED USER
@@ -174,7 +175,7 @@ router.get("/me", authenticateToken, async (req, res) => {
     if (!user) {
       return res.status(404).json({
         success: false,
-        message: "User not found."
+        message: "User not found.",
       });
     }
 
@@ -185,25 +186,21 @@ router.get("/me", authenticateToken, async (req, res) => {
         fullName: user.fullName,
         email: user.email,
         role: user.role,
-        profileImage: user.profileImage || ""
-      }
+        profileImage: user.profileImage || "",
+      },
     });
-
   } catch (error) {
     console.error("Get current user error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Unable to retrieve user profile."
+      message: "Unable to retrieve user profile.",
     });
   }
 });
-
 
 // ========================================
 // EXPORT ROUTER
 // ========================================
 
 module.exports = router;
-
-

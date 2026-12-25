@@ -8,7 +8,6 @@ const User = require("../models/User");
 
 async function authenticateToken(req, res, next) {
   try {
-
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -37,6 +36,15 @@ async function authenticateToken(req, res, next) {
       });
     }
 
+    // Block deactivated accounts.
+    // Accounts created before isActive was added remain active.
+    if (user.isActive === false) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account has been deactivated. Please contact the administrator."
+      });
+    }
+
     // Attach current database information
     req.user = user;
     req.userId = user._id;
@@ -62,17 +70,14 @@ async function authenticateToken(req, res, next) {
       success: false,
       message: "Authentication server error."
     });
-
   }
 }
-
 
 // ========================================
 // ADMIN ONLY
 // ========================================
 
 function adminOnly(req, res, next) {
-
   if (!req.user || req.user.role !== "admin") {
     return res.status(403).json({
       success: false,
@@ -83,13 +88,11 @@ function adminOnly(req, res, next) {
   next();
 }
 
-
 // ========================================
 // STAFF AND ADMIN
 // ========================================
 
 function staffOrAdmin(req, res, next) {
-
   if (
     !req.user ||
     !["admin", "staff"].includes(req.user.role)
@@ -102,7 +105,6 @@ function staffOrAdmin(req, res, next) {
 
   next();
 }
-
 
 // Export authentication and authorization
 module.exports = authenticateToken;

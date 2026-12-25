@@ -33,12 +33,23 @@ const userSchema = new mongoose.Schema({
     default: ''
   },
 
-  // NEW: User role
-  role: {
-    type: String,
-    enum: ['staff', 'admin'],
-    default: 'staff'
-  },
+// NEW: User role
+role: {
+  type: String,
+  enum: ['staff', 'admin'],
+  default: 'staff'
+},
+
+// Account activation status
+isActive: {
+  type: Boolean,
+  default: true
+},
+
+twoFactorEnabled: {
+  type: Boolean,
+  default: false
+},
 
   twoFactorEnabled: {
     type: Boolean,
