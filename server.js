@@ -1983,6 +1983,113 @@ app.get(
   }
 );
 
+// ==========================================
+// ADMIN: UPDATE STAFF INFORMATION
+// PUT /api/admin/staff/:id
+// ==========================================
+
+app.put(
+  "/api/admin/staff/:id",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { fullName, email, phone } = req.body;
+
+      // Validate staff ID
+      if (!mongoose.isValidObjectId(id)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid staff account ID."
+        });
+      }
+
+      // Validate required fields
+      if (
+        typeof fullName !== "string" ||
+        !fullName.trim() ||
+        typeof email !== "string" ||
+        !email.trim()
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Full name and email are required."
+        });
+      }
+
+      // Normalize email
+      const normalizedEmail = email.trim().toLowerCase();
+
+      // Find account
+      const user = await User.findById(id);
+
+      if (!user) {
+        return res.status(404).json({
+          success: false,
+          message: "Staff account not found."
+        });
+
+        // Prevent administrators from editing their own account here.
+      if (String(user._id) === String(req.userId)) {
+        return res.status(403).json({
+          success: false,
+          message: "You cannot edit your own account through Staff Management."
+        });
+}
+
+
+        
+      }
+
+      // Check whether another account uses this email
+      const existingEmail = await User.findOne({
+        email: normalizedEmail,
+        _id: { $ne: id }
+      });
+
+      if (existingEmail) {
+        return res.status(409).json({
+          success: false,
+          message: "This email address is already in use."
+        });
+      }
+
+      // Update permitted fields only
+      user.fullName = fullName.trim();
+      user.email = normalizedEmail;
+      user.phone =
+        typeof phone === "string" && phone.trim()
+          ? phone.trim()
+          : null;
+
+      await user.save();
+
+      return res.status(200).json({
+        success: true,
+        message: "Staff information updated successfully.",
+        user: {
+          _id: user._id,
+          fullName: user.fullName,
+          email: user.email,
+          phone: user.phone,
+          role: user.role,
+          profileImage: user.profileImage,
+          createdAt: user.createdAt
+        }
+      });
+
+    } catch (error) {
+      console.error("Update staff error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to update staff information."
+      });
+    }
+  }
+);
+
 
 // ==========================================
 // GET ALL BOOKINGS - ADMIN ONLY
