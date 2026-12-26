@@ -2186,11 +2186,6 @@ app.get(
       const search = (req.query.search || "").trim();
       const status = req.query.status || "all";
 
-      // 3. Build MongoDB filter
-      // Show active bookings only (including older records not yet archived)
-      const filter = {
-        isArchived: { $ne: true },
-      };
 
       if (status !== "all") {
         if (!["booked", "available"].includes(status)) {

@@ -80,18 +80,6 @@ const bookingSchema = new mongoose.Schema({
     default: 'booked'
   },
 
-
-    // Archive old bookings without deleting them
-  isArchived: {
-    type: Boolean,
-    default: false
-  },
-
-  archivedAt: {
-    type: Date,
-    default: null
-  },
-
   userId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
