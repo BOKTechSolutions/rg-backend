@@ -2756,6 +2756,32 @@ function getGhanaDateString(date = new Date()) {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
+function getGhanaAttendanceTime(date = new Date()) {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Africa/Accra",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23"
+    }).formatToParts(date);
+
+    const values = {};
+
+    parts.forEach(part => {
+        values[part.type] = part.value;
+    });
+
+    return {
+        year: Number(values.year),
+        month: Number(values.month),
+        day: Number(values.day),
+        hour: Number(values.hour),
+        minute: Number(values.minute)
+    };
+}
+
 // Basic public PIN-attempt protection.
 // Note: this is in-memory and resets when the server restarts.
 const attendancePinAttempts = new Map();
@@ -2947,15 +2973,55 @@ app.post("/api/attendance/clock-in", async (req, res) => {
     if (!staff) return;
 
     const now = new Date();
-    const workDate = getGhanaDateString(now);
 
-    // Ghana is UTC+0. The workDate is the date the shift starts.
+    // Get the current Ghana date and time.
+    const ghanaTime = getGhanaAttendanceTime(now);
+
+    const currentMinutes =
+      (ghanaTime.hour * 60) + ghanaTime.minute;
+
+    let workDate = getGhanaDateString(now);
+
+    // DAY SHIFT: 5:30 AM - 5:29 PM
+    if (shift === "day") {
+      if (currentMinutes < 330 || currentMinutes >= 1050) {
+        return res.status(400).json({
+          success: false,
+          message: "Day shift clock-in is only available between 5:30 AM and 5:29 PM Ghana time."
+        });
+      }
+    }
+
+    // NIGHT SHIFT: 5:30 PM - 5:29 AM
+    if (shift === "night") {
+      if (currentMinutes >= 330 && currentMinutes < 1050) {
+        return res.status(400).json({
+          success: false,
+          message: "Night shift clock-in is only available between 5:30 PM and 5:29 AM Ghana time."
+        });
+      }
+
+      // After midnight, assign the previous Ghana date.
+      if (currentMinutes < 330) {
+        const yesterday = new Date(Date.UTC(
+          ghanaTime.year,
+          ghanaTime.month - 1,
+          ghanaTime.day - 1
+        ));
+
+        workDate = yesterday.toISOString().slice(0, 10);
+      }
+    }
+
+    // Official shift starting time.
+    // Ghana uses UTC+0.
     const shiftStart = new Date(
       `${workDate}T${shift === "day" ? "06:00:00" : "18:00:00"}.000Z`
     );
 
+    // 30-minute late grace period.
     const graceEnd = new Date(
-      shiftStart.getTime() + 30 * 60 * 1000
+      shiftStart.getTime() + (30 * 60 * 1000)
     );
 
     const isLate = now > graceEnd;
@@ -2964,6 +3030,7 @@ app.post("/api/attendance/clock-in", async (req, res) => {
       ? Math.ceil((now.getTime() - graceEnd.getTime()) / 60000)
       : 0;
 
+    // Check whether attendance already exists.
     const existingRecord = await Attendance.findOne({
       staffId: staff._id,
       shift,
@@ -2979,6 +3046,7 @@ app.post("/api/attendance/clock-in", async (req, res) => {
       });
     }
 
+    // Create attendance record.
     const attendance = await Attendance.create({
       staffId: staff._id,
       staffName: staff.fullName,
