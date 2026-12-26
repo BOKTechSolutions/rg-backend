@@ -1,4 +1,3 @@
-
 // ==========================================
 // RG BOOKING INTERNAL - MAIN SERVER
 // ==========================================
@@ -13,11 +12,9 @@ const cookieParser = require("cookie-parser");
 const path = require("path");
 const jwt = require("jsonwebtoken");
 
-
 // ROUTES
 const authRoutes = require("./routes/auth");
 const userRoutes = require("./routes/userRoutes");
-
 
 // MODELS
 const User = require("./models/User");
@@ -27,9 +24,9 @@ const Drink = require("./models/drink");
 const ShopItem = require("./models/shopItem");
 const Expense = require("./models/expense");
 const Activity = require("./models/activity");
-const FoodSale = require('./models/foodSale');
-const DrinkSale = require('./models/drinkSale');
-const ShopSale = require('./models/ShopSale');
+const FoodSale = require("./models/foodSale");
+const DrinkSale = require("./models/drinkSale");
+const ShopSale = require("./models/ShopSale");
 const Attendance = require("./models/attendance");
 const bcrypt = require("bcryptjs");
 
@@ -40,16 +37,18 @@ const PORT = process.env.PORT || 3000;
 // MIDDLEWARE
 // ==========================================
 
-app.use(cors({
-  origin: [
-    "https://royalsys.netlify.app",
-    "http://127.0.0.1:5500",
-    "http://localhost:5500"
-  ],
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"]
-}));
+app.use(
+  cors({
+    origin: [
+      "https://royalsys.netlify.app",
+      "http://127.0.0.1:5500",
+      "http://localhost:5500",
+    ],
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  }),
+);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -70,7 +69,7 @@ const authenticateJWT = async (req, res, next) => {
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.status(401).json({
         success: false,
-        message: "No authentication token provided."
+        message: "No authentication token provided.",
       });
     }
 
@@ -82,7 +81,7 @@ const authenticateJWT = async (req, res, next) => {
     if (!user) {
       return res.status(404).json({
         success: false,
-        message: "User not found."
+        message: "User not found.",
       });
     }
 
@@ -91,13 +90,12 @@ const authenticateJWT = async (req, res, next) => {
     req.isAdmin = user.role === "admin";
 
     next();
-
   } catch (error) {
     console.error("JWT authentication error:", error);
 
     return res.status(401).json({
       success: false,
-      message: "Invalid or expired authentication token."
+      message: "Invalid or expired authentication token.",
     });
   }
 };
@@ -110,7 +108,7 @@ const requireAdmin = (req, res, next) => {
   if (!req.isAdmin) {
     return res.status(403).json({
       success: false,
-      message: "Admin access required."
+      message: "Admin access required.",
     });
   }
 
@@ -128,7 +126,7 @@ app.use("/api/auth", authRoutes);
 app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
-    message: "RG Booking Internal Backend is running."
+    message: "RG Booking Internal Backend is running.",
   });
 });
 
@@ -157,38 +155,33 @@ app.get("/api/bookings/search", authenticateJWT, async (req, res) => {
     if (!clientName) {
       return res.status(400).json({
         success: false,
-        message: "Please enter a client name to search."
+        message: "Please enter a client name to search.",
       });
     }
 
     // Escape special characters to prevent invalid regex searches
-    const escapedName = clientName.replace(
-      /[.*+?^${}()|[\]\\]/g,
-      "\\$&"
-    );
+    const escapedName = clientName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
     const bookings = await Booking.find({
       clientName: {
         $regex: escapedName,
-        $options: "i"
-      }
+        $options: "i",
+      },
     }).sort({ _id: -1 });
 
     return res.status(200).json({
       success: true,
-      bookings
+      bookings,
     });
-
   } catch (error) {
     console.error("Booking history search error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Unable to search booking history."
+      message: "Unable to search booking history.",
     });
   }
 });
-
 
 app.post("/api/bookings", authenticateJWT, async (req, res) => {
   try {
@@ -198,38 +191,41 @@ app.post("/api/bookings", authenticateJWT, async (req, res) => {
     if (!Number.isFinite(amountPaid) || amountPaid < 0) {
       return res.status(400).json({
         success: false,
-        message: "Invalid payment amount."
+        message: "Invalid payment amount.",
       });
     }
 
     if (amountPaid > 0 && !["cash", "momo"].includes(paymentMethod)) {
       return res.status(400).json({
         success: false,
-        message: "Select a valid payment method."
+        message: "Select a valid payment method.",
       });
     }
 
-    const initialPayments = amountPaid > 0
-      ? [{
-          amount: amountPaid,
-          paymentMethod,
-          paymentDate: new Date(),
-          recordedBy: req.userId,
-          note: "Initial booking payment"
-        }]
-      : [];
+    const initialPayments =
+      amountPaid > 0
+        ? [
+            {
+              amount: amountPaid,
+              paymentMethod,
+              paymentDate: new Date(),
+              recordedBy: req.userId,
+              note: "Initial booking payment",
+            },
+          ]
+        : [];
 
     const booking = new Booking({
       ...req.body,
       amountPaid,
       payments: initialPayments,
-      userId: req.userId
+      userId: req.userId,
     });
 
     const savedBooking = await booking.save();
 
     await User.findByIdAndUpdate(req.userId, {
-      $push: { bookings: savedBooking._id }
+      $push: { bookings: savedBooking._id },
     });
 
     // RECORD BOOKING CREATION
@@ -239,7 +235,7 @@ app.post("/api/bookings", authenticateJWT, async (req, res) => {
         description: `New booking created for ${savedBooking.clientName}.`,
         bookingId: savedBooking._id,
         guestName: savedBooking.clientName,
-        performedBy: req.userId
+        performedBy: req.userId,
       });
 
       // RECORD INITIAL PAYMENT, IF ANY
@@ -251,7 +247,7 @@ app.post("/api/bookings", authenticateJWT, async (req, res) => {
           guestName: savedBooking.clientName,
           amount: amountPaid,
           paymentMethod,
-          performedBy: req.userId
+          performedBy: req.userId,
         });
       }
     } catch (activityError) {
@@ -261,25 +257,21 @@ app.post("/api/bookings", authenticateJWT, async (req, res) => {
     res.status(201).json({
       success: true,
       message: "Booking saved successfully.",
-      bookingId: savedBooking._id
+      bookingId: savedBooking._id,
     });
-
   } catch (error) {
     console.error("Booking error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to save booking."
+      message: "Failed to save booking.",
     });
   }
 });
 
-
-
 // ==========================================
 // RECORD ADDITIONAL BOOKING PAYMENT
 // ==========================================
-
 
 app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
   try {
@@ -292,7 +284,7 @@ app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid booking ID."
+        message: "Invalid booking ID.",
       });
     }
 
@@ -300,7 +292,7 @@ app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
     if (!Number.isFinite(amount) || amount <= 0) {
       return res.status(400).json({
         success: false,
-        message: "Payment amount must be greater than zero."
+        message: "Payment amount must be greater than zero.",
       });
     }
 
@@ -308,7 +300,7 @@ app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
     if (!["cash", "momo"].includes(paymentMethod)) {
       return res.status(400).json({
         success: false,
-        message: "Select a valid payment method."
+        message: "Select a valid payment method.",
       });
     }
 
@@ -324,20 +316,20 @@ app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
             paymentMethod,
             paymentDate: new Date(),
             recordedBy: req.userId,
-            note
-          }
-        }
+            note,
+          },
+        },
       },
       {
         new: true,
-        runValidators: true
-      }
+        runValidators: true,
+      },
     );
 
     if (!booking) {
       return res.status(404).json({
         success: false,
-        message: "Booking not found."
+        message: "Booking not found.",
       });
     }
 
@@ -350,7 +342,7 @@ app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
         guestName: booking.clientName,
         amount,
         paymentMethod,
-        performedBy: req.userId
+        performedBy: req.userId,
       });
     } catch (activityError) {
       console.error("Payment activity logging error:", activityError);
@@ -363,20 +355,18 @@ app.post("/api/bookings/:id/payments", authenticateJWT, async (req, res) => {
         id: booking._id,
         clientName: booking.clientName,
         amountPaid: booking.amountPaid,
-        payments: booking.payments
-      }
+        payments: booking.payments,
+      },
     });
-
   } catch (error) {
     console.error("Additional payment error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to record payment."
+      message: "Failed to record payment.",
     });
   }
 });
-
 
 // ==========================================
 // FOOD ROUTES
@@ -397,7 +387,7 @@ app.post("/api/foods", authenticateJWT, async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "Please provide a valid food name, price and quantity."
+        message: "Please provide a valid food name, price and quantity.",
       });
     }
 
@@ -405,37 +395,34 @@ app.post("/api/foods", authenticateJWT, async (req, res) => {
       name: name.trim(),
       price: Number(price),
       quantity: Number(quantity),
-      userId: req.userId
+      userId: req.userId,
     });
 
     const savedFood = await food.save();
 
     await User.findByIdAndUpdate(req.userId, {
-      $addToSet: { foods: savedFood._id }
+      $addToSet: { foods: savedFood._id },
     });
 
     res.status(201).json({
       success: true,
       message: "Food saved successfully.",
       foodId: savedFood._id,
-      food: savedFood
+      food: savedFood,
     });
-
   } catch (error) {
     console.error("Food error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to save food."
+      message: "Failed to save food.",
     });
   }
 });
 
-
 // ==========================================
 // RECORD FOOD SALE
 // ==========================================
-
 
 app.post("/api/food-sales", authenticateJWT, async (req, res) => {
   try {
@@ -450,7 +437,7 @@ app.post("/api/food-sales", authenticateJWT, async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "Please provide a valid food name, price and quantity."
+        message: "Please provide a valid food name, price and quantity.",
       });
     }
 
@@ -465,7 +452,7 @@ app.post("/api/food-sales", authenticateJWT, async (req, res) => {
       totalAmount,
       paymentStatus: "paid",
       paymentMethod: req.body.paymentMethod || "Not specified",
-      recordedBy: req.userId
+      recordedBy: req.userId,
     });
 
     await sale.save();
@@ -473,20 +460,17 @@ app.post("/api/food-sales", authenticateJWT, async (req, res) => {
     res.status(201).json({
       success: true,
       message: "Food saved successfully.",
-      sale
+      sale,
     });
-
   } catch (error) {
     console.error("Food sale error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to record food purchase."
+      message: "Failed to record food purchase.",
     });
   }
 });
-
-
 
 // RECORD DRINK PURCHASE
 app.post("/api/drink-sales", authenticateJWT, async (req, res) => {
@@ -503,7 +487,8 @@ app.post("/api/drink-sales", authenticateJWT, async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "Please provide a valid drink name, price, quantity and payment method."
+        message:
+          "Please provide a valid drink name, price, quantity and payment method.",
       });
     }
 
@@ -518,7 +503,7 @@ app.post("/api/drink-sales", authenticateJWT, async (req, res) => {
       totalAmount,
       paymentStatus: "paid",
       paymentMethod,
-      recordedBy: req.userId
+      recordedBy: req.userId,
     });
 
     await sale.save();
@@ -526,20 +511,17 @@ app.post("/api/drink-sales", authenticateJWT, async (req, res) => {
     res.status(201).json({
       success: true,
       message: "Drink purchase recorded successfully.",
-      sale
+      sale,
     });
-
   } catch (error) {
     console.error("Drink sale error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to record drink purchase."
+      message: "Failed to record drink purchase.",
     });
   }
 });
-
-
 
 // RECORD SHOP PURCHASE
 app.post("/api/shop-sales", authenticateJWT, async (req, res) => {
@@ -556,7 +538,8 @@ app.post("/api/shop-sales", authenticateJWT, async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "Please provide a valid shop item name, price, quantity and payment method."
+        message:
+          "Please provide a valid shop item name, price, quantity and payment method.",
       });
     }
 
@@ -571,7 +554,7 @@ app.post("/api/shop-sales", authenticateJWT, async (req, res) => {
       totalAmount,
       paymentStatus: "paid",
       paymentMethod,
-      recordedBy: req.userId
+      recordedBy: req.userId,
     });
 
     await sale.save();
@@ -579,21 +562,17 @@ app.post("/api/shop-sales", authenticateJWT, async (req, res) => {
     res.status(201).json({
       success: true,
       message: "Shop purchase recorded successfully.",
-      sale
+      sale,
     });
-
   } catch (error) {
     console.error("Shop sale error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to record shop purchase."
+      message: "Failed to record shop purchase.",
     });
   }
 });
-
-
-
 
 // ==========================================
 // ADMIN FOOD REVENUE SUMMARY
@@ -601,122 +580,121 @@ app.post("/api/shop-sales", authenticateJWT, async (req, res) => {
 // ========================================
 
 // ADMIN - GET FOOD SALES HISTORY
-app.get("/api/admin/food-sales", authenticateJWT, requireAdmin, async (req, res) => {
-  try {
-    const { period = "all", from, to } = req.query;
+app.get(
+  "/api/admin/food-sales",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { period = "all", from, to } = req.query;
 
-    let startDate = null;
-    let endDate = null;
+      let startDate = null;
+      let endDate = null;
 
-    const now = new Date();
+      const now = new Date();
 
-    // TODAY
-    if (period === "today") {
-      startDate = new Date(now);
-      startDate.setHours(0, 0, 0, 0);
+      // TODAY
+      if (period === "today") {
+        startDate = new Date(now);
+        startDate.setHours(0, 0, 0, 0);
 
-      endDate = new Date(now);
-      endDate.setHours(23, 59, 59, 999);
-    }
-
-    // THIS WEEK (Monday to Sunday)
-    else if (period === "week") {
-      startDate = new Date(now);
-      const day = startDate.getDay();
-      const difference = day === 0 ? 6 : day - 1;
-
-      startDate.setDate(startDate.getDate() - difference);
-      startDate.setHours(0, 0, 0, 0);
-
-      endDate = new Date(startDate);
-      endDate.setDate(endDate.getDate() + 7);
-      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
-    }
-
-    // THIS MONTH
-    else if (period === "month") {
-      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
-      endDate = new Date(
-        now.getFullYear(),
-        now.getMonth() + 1,
-        1
-      );
-      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
-    }
-
-    // THIS YEAR
-    else if (period === "year") {
-      startDate = new Date(now.getFullYear(), 0, 1);
-      endDate = new Date(now.getFullYear() + 1, 0, 1);
-      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
-    }
-
-    // CUSTOM DATE RANGE
-    else if (period === "custom") {
-      if (!from || !to) {
-        return res.status(400).json({
-          success: false,
-          message: "Please select both a start date and an end date."
-        });
+        endDate = new Date(now);
+        endDate.setHours(23, 59, 59, 999);
       }
 
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(to)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid date format."
-        });
+      // THIS WEEK (Monday to Sunday)
+      else if (period === "week") {
+        startDate = new Date(now);
+        const day = startDate.getDay();
+        const difference = day === 0 ? 6 : day - 1;
+
+        startDate.setDate(startDate.getDate() - difference);
+        startDate.setHours(0, 0, 0, 0);
+
+        endDate = new Date(startDate);
+        endDate.setDate(endDate.getDate() + 7);
+        endDate.setMilliseconds(endDate.getMilliseconds() - 1);
       }
 
-      startDate = new Date(`${from}T00:00:00`);
-      endDate = new Date(`${to}T23:59:59.999`);
-
-      if (
-        Number.isNaN(startDate.getTime()) ||
-        Number.isNaN(endDate.getTime()) ||
-        startDate.toISOString().slice(0, 10) !== from ||
-        endDate.toISOString().slice(0, 10) !== to ||
-        startDate > endDate
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Please provide a valid date range."
-        });
+      // THIS MONTH
+      else if (period === "month") {
+        startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+        endDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        endDate.setMilliseconds(endDate.getMilliseconds() - 1);
       }
+
+      // THIS YEAR
+      else if (period === "year") {
+        startDate = new Date(now.getFullYear(), 0, 1);
+        endDate = new Date(now.getFullYear() + 1, 0, 1);
+        endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+      }
+
+      // CUSTOM DATE RANGE
+      else if (period === "custom") {
+        if (!from || !to) {
+          return res.status(400).json({
+            success: false,
+            message: "Please select both a start date and an end date.",
+          });
+        }
+
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(to)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid date format.",
+          });
+        }
+
+        startDate = new Date(`${from}T00:00:00`);
+        endDate = new Date(`${to}T23:59:59.999`);
+
+        if (
+          Number.isNaN(startDate.getTime()) ||
+          Number.isNaN(endDate.getTime()) ||
+          startDate.toISOString().slice(0, 10) !== from ||
+          endDate.toISOString().slice(0, 10) !== to ||
+          startDate > endDate
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Please provide a valid date range.",
+          });
+        }
+      }
+
+      // BUILD DATABASE QUERY
+      const query = {};
+
+      if (startDate && endDate) {
+        query.createdAt = {
+          $gte: startDate,
+          $lte: endDate,
+        };
+      }
+
+      const sales = await FoodSale.find(query)
+        .populate("recordedBy", "fullName role")
+        .sort({ createdAt: -1 });
+
+      res.json({
+        success: true,
+        total: sales.length,
+        sales,
+      });
+    } catch (error) {
+      console.error("Food sales history error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to load food sales history.",
+      });
     }
-
-    // BUILD DATABASE QUERY
-    const query = {};
-
-    if (startDate && endDate) {
-      query.createdAt = {
-        $gte: startDate,
-        $lte: endDate
-      };
-    }
-
-    const sales = await FoodSale.find(query)
-      .populate("recordedBy", "fullName role")
-      .sort({ createdAt: -1 });
-
-    res.json({
-      success: true,
-      total: sales.length,
-      sales
-    });
-
-  } catch (error) {
-    console.error("Food sales history error:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Unable to load food sales history."
-    });
-  }
-});
-
+  },
+);
 
 app.get(
   "/api/admin/food-revenue",
@@ -726,19 +704,19 @@ app.get(
     try {
       // Get all paid food sales
       const sales = await FoodSale.find({
-        paymentStatus: "paid"
+        paymentStatus: "paid",
       });
 
       // Calculate total revenue
       const totalRevenue = sales.reduce(
         (total, sale) => total + sale.totalAmount,
-        0
+        0,
       );
 
       // Calculate total quantity sold
       const totalItemsSold = sales.reduce(
         (total, sale) => total + sale.quantity,
-        0
+        0,
       );
 
       // Find best-selling food
@@ -748,11 +726,11 @@ app.get(
           $group: {
             _id: "$foodName",
             quantitySold: { $sum: "$quantity" },
-            revenue: { $sum: "$totalAmount" }
-          }
+            revenue: { $sum: "$totalAmount" },
+          },
         },
         { $sort: { quantitySold: -1 } },
-        { $limit: 1 }
+        { $limit: 1 },
       ]);
 
       res.json({
@@ -760,249 +738,252 @@ app.get(
         totalRevenue,
         totalItemsSold,
         totalTransactions: sales.length,
-        bestSellingFood: bestSelling.length
-          ? bestSelling[0]
-          : null
+        bestSellingFood: bestSelling.length ? bestSelling[0] : null,
       });
-
     } catch (error) {
       console.error("Food revenue error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Failed to load food revenue."
+        message: "Failed to load food revenue.",
       });
     }
-  }
+  },
 );
 
-
-
 // ADMIN - GET DRINK SALES HISTORY
-app.get("/api/admin/drink-sales", authenticateJWT, requireAdmin, async (req, res) => {
-  try {
-    const { period = "all", from, to } = req.query;
+app.get(
+  "/api/admin/drink-sales",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { period = "all", from, to } = req.query;
 
-    let startDate = null;
-    let endDate = null;
+      let startDate = null;
+      let endDate = null;
 
-    const now = new Date();
+      const now = new Date();
 
-    // TODAY
-    if (period === "today") {
-      startDate = new Date(now);
-      startDate.setHours(0, 0, 0, 0);
+      // TODAY
+      if (period === "today") {
+        startDate = new Date(now);
+        startDate.setHours(0, 0, 0, 0);
 
-      endDate = new Date(now);
-      endDate.setHours(23, 59, 59, 999);
-    }
-
-    // THIS WEEK (Monday to Sunday)
-    else if (period === "week") {
-      startDate = new Date(now);
-      const day = startDate.getDay();
-      const difference = day === 0 ? 6 : day - 1;
-
-      startDate.setDate(startDate.getDate() - difference);
-      startDate.setHours(0, 0, 0, 0);
-
-      endDate = new Date(startDate);
-      endDate.setDate(endDate.getDate() + 7);
-      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
-    }
-
-    // THIS MONTH
-    else if (period === "month") {
-      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
-      endDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
-    }
-
-    // THIS YEAR
-    else if (period === "year") {
-      startDate = new Date(now.getFullYear(), 0, 1);
-      endDate = new Date(now.getFullYear() + 1, 0, 1);
-      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
-    }
-
-    // CUSTOM DATE RANGE
-    else if (period === "custom") {
-      if (!from || !to) {
-        return res.status(400).json({
-          success: false,
-          message: "Please select both a start date and an end date."
-        });
+        endDate = new Date(now);
+        endDate.setHours(23, 59, 59, 999);
       }
 
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(to)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid date format."
-        });
+      // THIS WEEK (Monday to Sunday)
+      else if (period === "week") {
+        startDate = new Date(now);
+        const day = startDate.getDay();
+        const difference = day === 0 ? 6 : day - 1;
+
+        startDate.setDate(startDate.getDate() - difference);
+        startDate.setHours(0, 0, 0, 0);
+
+        endDate = new Date(startDate);
+        endDate.setDate(endDate.getDate() + 7);
+        endDate.setMilliseconds(endDate.getMilliseconds() - 1);
       }
 
-      startDate = new Date(`${from}T00:00:00`);
-      endDate = new Date(`${to}T23:59:59.999`);
-
-      if (
-        Number.isNaN(startDate.getTime()) ||
-        Number.isNaN(endDate.getTime()) ||
-        startDate.toISOString().slice(0, 10) !== from ||
-        endDate.toISOString().slice(0, 10) !== to ||
-        startDate > endDate
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Please provide a valid date range."
-        });
+      // THIS MONTH
+      else if (period === "month") {
+        startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+        endDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        endDate.setMilliseconds(endDate.getMilliseconds() - 1);
       }
+
+      // THIS YEAR
+      else if (period === "year") {
+        startDate = new Date(now.getFullYear(), 0, 1);
+        endDate = new Date(now.getFullYear() + 1, 0, 1);
+        endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+      }
+
+      // CUSTOM DATE RANGE
+      else if (period === "custom") {
+        if (!from || !to) {
+          return res.status(400).json({
+            success: false,
+            message: "Please select both a start date and an end date.",
+          });
+        }
+
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(to)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid date format.",
+          });
+        }
+
+        startDate = new Date(`${from}T00:00:00`);
+        endDate = new Date(`${to}T23:59:59.999`);
+
+        if (
+          Number.isNaN(startDate.getTime()) ||
+          Number.isNaN(endDate.getTime()) ||
+          startDate.toISOString().slice(0, 10) !== from ||
+          endDate.toISOString().slice(0, 10) !== to ||
+          startDate > endDate
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Please provide a valid date range.",
+          });
+        }
+      }
+
+      // BUILD DATABASE QUERY
+      const query = {};
+
+      if (startDate && endDate) {
+        query.createdAt = {
+          $gte: startDate,
+          $lte: endDate,
+        };
+      }
+
+      const sales = await DrinkSale.find(query)
+        .populate("recordedBy", "fullName role")
+        .sort({ createdAt: -1 });
+
+      res.json({
+        success: true,
+        total: sales.length,
+        sales,
+      });
+    } catch (error) {
+      console.error("Drink sales history error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to load drink sales history.",
+      });
     }
-
-    // BUILD DATABASE QUERY
-    const query = {};
-
-    if (startDate && endDate) {
-      query.createdAt = {
-        $gte: startDate,
-        $lte: endDate
-      };
-    }
-
-    const sales = await DrinkSale.find(query)
-      .populate("recordedBy", "fullName role")
-      .sort({ createdAt: -1 });
-
-    res.json({
-      success: true,
-      total: sales.length,
-      sales
-    });
-
-  } catch (error) {
-    console.error("Drink sales history error:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Unable to load drink sales history."
-    });
-  }
-});
+  },
+);
 
 // ADMIN - GET SHOP SALES HISTORY
-app.get("/api/admin/shop-sales", authenticateJWT, requireAdmin, async (req, res) => {
-  try {
-    const { period = "all", from, to } = req.query;
+app.get(
+  "/api/admin/shop-sales",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { period = "all", from, to } = req.query;
 
-    let startDate = null;
-    let endDate = null;
+      let startDate = null;
+      let endDate = null;
 
-    const now = new Date();
+      const now = new Date();
 
-    // TODAY
-    if (period === "today") {
-      startDate = new Date(now);
-      startDate.setHours(0, 0, 0, 0);
+      // TODAY
+      if (period === "today") {
+        startDate = new Date(now);
+        startDate.setHours(0, 0, 0, 0);
 
-      endDate = new Date(now);
-      endDate.setHours(23, 59, 59, 999);
-    }
-
-    // THIS WEEK
-    else if (period === "week") {
-      startDate = new Date(now);
-      const day = startDate.getDay();
-      const difference = day === 0 ? 6 : day - 1;
-
-      startDate.setDate(startDate.getDate() - difference);
-      startDate.setHours(0, 0, 0, 0);
-
-      endDate = new Date(startDate);
-      endDate.setDate(endDate.getDate() + 7);
-      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
-    }
-
-    // THIS MONTH
-    else if (period === "month") {
-      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
-      endDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
-    }
-
-    // THIS YEAR
-    else if (period === "year") {
-      startDate = new Date(now.getFullYear(), 0, 1);
-      endDate = new Date(now.getFullYear() + 1, 0, 1);
-      endDate.setMilliseconds(endDate.getMilliseconds() - 1);
-    }
-
-    // CUSTOM DATE RANGE
-    else if (period === "custom") {
-      if (!from || !to) {
-        return res.status(400).json({
-          success: false,
-          message: "Please select both a start date and an end date."
-        });
+        endDate = new Date(now);
+        endDate.setHours(23, 59, 59, 999);
       }
 
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(to)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid date format."
-        });
+      // THIS WEEK
+      else if (period === "week") {
+        startDate = new Date(now);
+        const day = startDate.getDay();
+        const difference = day === 0 ? 6 : day - 1;
+
+        startDate.setDate(startDate.getDate() - difference);
+        startDate.setHours(0, 0, 0, 0);
+
+        endDate = new Date(startDate);
+        endDate.setDate(endDate.getDate() + 7);
+        endDate.setMilliseconds(endDate.getMilliseconds() - 1);
       }
 
-      startDate = new Date(`${from}T00:00:00`);
-      endDate = new Date(`${to}T23:59:59.999`);
-
-      if (
-        Number.isNaN(startDate.getTime()) ||
-        Number.isNaN(endDate.getTime()) ||
-        startDate.toISOString().slice(0, 10) !== from ||
-        endDate.toISOString().slice(0, 10) !== to ||
-        startDate > endDate
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Please provide a valid date range."
-        });
+      // THIS MONTH
+      else if (period === "month") {
+        startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+        endDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        endDate.setMilliseconds(endDate.getMilliseconds() - 1);
       }
+
+      // THIS YEAR
+      else if (period === "year") {
+        startDate = new Date(now.getFullYear(), 0, 1);
+        endDate = new Date(now.getFullYear() + 1, 0, 1);
+        endDate.setMilliseconds(endDate.getMilliseconds() - 1);
+      }
+
+      // CUSTOM DATE RANGE
+      else if (period === "custom") {
+        if (!from || !to) {
+          return res.status(400).json({
+            success: false,
+            message: "Please select both a start date and an end date.",
+          });
+        }
+
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(to)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid date format.",
+          });
+        }
+
+        startDate = new Date(`${from}T00:00:00`);
+        endDate = new Date(`${to}T23:59:59.999`);
+
+        if (
+          Number.isNaN(startDate.getTime()) ||
+          Number.isNaN(endDate.getTime()) ||
+          startDate.toISOString().slice(0, 10) !== from ||
+          endDate.toISOString().slice(0, 10) !== to ||
+          startDate > endDate
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Please provide a valid date range.",
+          });
+        }
+      }
+
+      // BUILD DATABASE QUERY
+      const query = {};
+
+      if (startDate && endDate) {
+        query.createdAt = {
+          $gte: startDate,
+          $lte: endDate,
+        };
+      }
+
+      const sales = await ShopSale.find(query)
+        .populate("recordedBy", "fullName role")
+        .sort({ createdAt: -1 });
+
+      res.json({
+        success: true,
+        total: sales.length,
+        sales,
+      });
+    } catch (error) {
+      console.error("Shop sales history error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Unable to load shop sales history.",
+      });
     }
-
-    // BUILD DATABASE QUERY
-    const query = {};
-
-    if (startDate && endDate) {
-      query.createdAt = {
-        $gte: startDate,
-        $lte: endDate
-      };
-    }
-
-    const sales = await ShopSale.find(query)
-      .populate("recordedBy", "fullName role")
-      .sort({ createdAt: -1 });
-
-    res.json({
-      success: true,
-      total: sales.length,
-      sales
-    });
-
-  } catch (error) {
-    console.error("Shop sales history error:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Unable to load shop sales history."
-    });
-  }
-});
+  },
+);
 
 // ADMIN - GET DRINK REVENUE
 app.get(
@@ -1013,19 +994,19 @@ app.get(
     try {
       // Get all paid drink sales
       const sales = await DrinkSale.find({
-        paymentStatus: "paid"
+        paymentStatus: "paid",
       });
 
       // Calculate total revenue
       const totalRevenue = sales.reduce(
         (total, sale) => total + sale.totalAmount,
-        0
+        0,
       );
 
       // Calculate total quantity sold
       const totalItemsSold = sales.reduce(
         (total, sale) => total + sale.quantity,
-        0
+        0,
       );
 
       // Find best-selling drink
@@ -1035,11 +1016,11 @@ app.get(
           $group: {
             _id: "$drinkName",
             quantitySold: { $sum: "$quantity" },
-            revenue: { $sum: "$totalAmount" }
-          }
+            revenue: { $sum: "$totalAmount" },
+          },
         },
         { $sort: { quantitySold: -1 } },
-        { $limit: 1 }
+        { $limit: 1 },
       ]);
 
       res.json({
@@ -1047,22 +1028,18 @@ app.get(
         totalRevenue,
         totalItemsSold,
         totalTransactions: sales.length,
-        bestSellingDrink: bestSelling.length
-          ? bestSelling[0]
-          : null
+        bestSellingDrink: bestSelling.length ? bestSelling[0] : null,
       });
-
     } catch (error) {
       console.error("Drink revenue error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Failed to load drink revenue."
+        message: "Failed to load drink revenue.",
       });
     }
-  }
+  },
 );
-
 
 // ADMIN - GET SHOP REVENUE
 app.get(
@@ -1073,19 +1050,19 @@ app.get(
     try {
       // Get all paid shop sales
       const sales = await ShopSale.find({
-        paymentStatus: "paid"
+        paymentStatus: "paid",
       });
 
       // Calculate total revenue
       const totalRevenue = sales.reduce(
         (total, sale) => total + sale.totalAmount,
-        0
+        0,
       );
 
       // Calculate total quantity sold
       const totalItemsSold = sales.reduce(
         (total, sale) => total + sale.quantity,
-        0
+        0,
       );
 
       // Find best-selling shop item
@@ -1095,11 +1072,11 @@ app.get(
           $group: {
             _id: "$itemName",
             quantitySold: { $sum: "$quantity" },
-            revenue: { $sum: "$totalAmount" }
-          }
+            revenue: { $sum: "$totalAmount" },
+          },
         },
         { $sort: { quantitySold: -1 } },
-        { $limit: 1 }
+        { $limit: 1 },
       ]);
 
       res.json({
@@ -1107,22 +1084,18 @@ app.get(
         totalRevenue,
         totalItemsSold,
         totalTransactions: sales.length,
-        bestSellingShopItem: bestSelling.length
-          ? bestSelling[0]
-          : null
+        bestSellingShopItem: bestSelling.length ? bestSelling[0] : null,
       });
-
     } catch (error) {
       console.error("Shop revenue error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Failed to load shop revenue."
+        message: "Failed to load shop revenue.",
       });
     }
-  }
+  },
 );
-
 
 // ==========================================
 // ADMIN REPORTS & ANALYTICS
@@ -1148,13 +1121,13 @@ app.get(
           timeZone,
           year: "numeric",
           month: "2-digit",
-          day: "2-digit"
+          day: "2-digit",
         }).formatToParts(date);
 
         return Object.fromEntries(
           parts
-            .filter(part => part.type !== "literal")
-            .map(part => [part.type, Number(part.value)])
+            .filter((part) => part.type !== "literal")
+            .map((part) => [part.type, Number(part.value)]),
         );
       };
 
@@ -1164,9 +1137,7 @@ app.get(
       let startDate = null;
       let endDate = null;
 
-      const todayStart = ghanaDateToUTC(
-        today.year, today.month, today.day
-      );
+      const todayStart = ghanaDateToUTC(today.year, today.month, today.day);
 
       const addDays = (date, days) => {
         const result = new Date(date);
@@ -1190,7 +1161,7 @@ app.get(
         startDate = new Date(Date.UTC(today.year, 0, 1));
         endDate = new Date(Date.UTC(today.year + 1, 0, 1));
       } else if (period === "custom") {
-        const validDate = value =>
+        const validDate = (value) =>
           /^\d{4}-\d{2}-\d{2}$/.test(value || "") &&
           !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
           new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
@@ -1198,7 +1169,7 @@ app.get(
         if (!validDate(from) || !validDate(to) || from > to) {
           return res.status(400).json({
             success: false,
-            message: "Please provide a valid custom date range."
+            message: "Please provide a valid custom date range.",
           });
         }
 
@@ -1207,7 +1178,7 @@ app.get(
       } else if (period !== "all") {
         return res.status(400).json({
           success: false,
-          message: "Invalid report period."
+          message: "Invalid report period.",
         });
       }
 
@@ -1225,9 +1196,8 @@ app.get(
         drinkSales,
         shopSales,
         expenses,
-        totalBookings
+        totalBookings,
       ] = await Promise.all([
-
         // Room revenue: individual payments received in the period.
         Booking.aggregate([
           { $unwind: "$payments" },
@@ -1237,27 +1207,27 @@ app.get(
           {
             $group: {
               _id: null,
-              total: { $sum: "$payments.amount" }
-            }
-          }
+              total: { $sum: "$payments.amount" },
+            },
+          },
         ]),
 
         // Paid food sales.
         FoodSale.find({
           ...dateFilter,
-          paymentStatus: "paid"
+          paymentStatus: "paid",
         }).select("totalAmount"),
 
         // Paid drink sales.
         DrinkSale.find({
           ...dateFilter,
-          paymentStatus: "paid"
+          paymentStatus: "paid",
         }).select("totalAmount"),
 
         // Paid shop sales.
         ShopSale.find({
           ...dateFilter,
-          paymentStatus: "paid"
+          paymentStatus: "paid",
         }).select("totalAmount"),
 
         // Expenses recorded during the period.
@@ -1266,29 +1236,33 @@ app.get(
         // Booked reservations only.
         Booking.countDocuments({
           ...dateFilter,
-          status: "booked"
-        })
+          status: "booked",
+        }),
       ]);
 
       const bookingRevenue = bookingRevenueResult[0]?.total || 0;
 
       const foodRevenue = foodSales.reduce(
-        (sum, sale) => sum + (Number(sale.totalAmount) || 0), 0
+        (sum, sale) => sum + (Number(sale.totalAmount) || 0),
+        0,
       );
 
       const drinkRevenue = drinkSales.reduce(
-        (sum, sale) => sum + (Number(sale.totalAmount) || 0), 0
+        (sum, sale) => sum + (Number(sale.totalAmount) || 0),
+        0,
       );
 
       const shopRevenue = shopSales.reduce(
-        (sum, sale) => sum + (Number(sale.totalAmount) || 0), 0
+        (sum, sale) => sum + (Number(sale.totalAmount) || 0),
+        0,
       );
 
       const totalRevenue =
         bookingRevenue + foodRevenue + drinkRevenue + shopRevenue;
 
       const totalExpenses = expenses.reduce(
-        (sum, expense) => sum + (Number(expense.amount) || 0), 0
+        (sum, expense) => sum + (Number(expense.amount) || 0),
+        0,
       );
 
       const netProfit = totalRevenue - totalExpenses;
@@ -1300,33 +1274,30 @@ app.get(
           totalRevenue,
           totalExpenses,
           netProfit,
-          totalBookings
+          totalBookings,
         },
         revenueBreakdown: {
           bookingRevenue,
           foodRevenue,
           drinkRevenue,
-          shopRevenue
+          shopRevenue,
         },
         financialOverview: {
           revenue: totalRevenue,
           expenses: totalExpenses,
-          profit: netProfit
-        }
+          profit: netProfit,
+        },
       });
-
     } catch (error) {
       console.error("Reports API error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Failed to generate reports."
+        message: "Failed to generate reports.",
       });
     }
-  }
+  },
 );
-
-
 
 // ========================================
 // ADMIN DETAILED TRANSACTIONS API
@@ -1345,11 +1316,9 @@ app.get(
 
       const now = new Date();
 
-      const today = new Date(Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate()
-      ));
+      const today = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+      );
 
       const addDays = (date, days) => {
         const result = new Date(date);
@@ -1367,27 +1336,19 @@ app.get(
         startDate = addDays(today, offset);
         endDate = addDays(startDate, 7);
       } else if (period === "month") {
-        startDate = new Date(Date.UTC(
-          today.getUTCFullYear(),
-          today.getUTCMonth(),
-          1
-        ));
+        startDate = new Date(
+          Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1),
+        );
 
-        endDate = new Date(Date.UTC(
-          today.getUTCFullYear(),
-          today.getUTCMonth() + 1,
-          1
-        ));
+        endDate = new Date(
+          Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1),
+        );
       } else if (period === "year") {
-        startDate = new Date(Date.UTC(
-          today.getUTCFullYear(), 0, 1
-        ));
+        startDate = new Date(Date.UTC(today.getUTCFullYear(), 0, 1));
 
-        endDate = new Date(Date.UTC(
-          today.getUTCFullYear() + 1, 0, 1
-        ));
+        endDate = new Date(Date.UTC(today.getUTCFullYear() + 1, 0, 1));
       } else if (period === "custom") {
-        const validDate = value =>
+        const validDate = (value) =>
           /^\d{4}-\d{2}-\d{2}$/.test(value || "") &&
           !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
           new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
@@ -1395,7 +1356,7 @@ app.get(
         if (!validDate(from) || !validDate(to) || from > to) {
           return res.status(400).json({
             success: false,
-            message: "Invalid custom date range."
+            message: "Invalid custom date range.",
           });
         }
 
@@ -1404,7 +1365,7 @@ app.get(
       } else if (period !== "all") {
         return res.status(400).json({
           success: false,
-          message: "Invalid report period."
+          message: "Invalid report period.",
         });
       }
 
@@ -1416,53 +1377,47 @@ app.get(
         ? {
             "payments.paymentDate": {
               $gte: startDate,
-              $lt: endDate
-            }
+              $lt: endDate,
+            },
           }
         : {};
 
-      const [
-        bookings,
-        foodSales,
-        drinkSales,
-        shopSales,
-        expenses
-      ] = await Promise.all([
+      const [bookings, foodSales, drinkSales, shopSales, expenses] =
+        await Promise.all([
+          Booking.find({
+            ...paymentMatch,
+            "payments.0": { $exists: true },
+          }).select("clientName roomBooked payments"),
 
-        Booking.find({
-          ...paymentMatch,
-          "payments.0": { $exists: true }
-        }).select("clientName roomBooked payments"),
+          FoodSale.find({
+            ...dateFilter,
+            paymentStatus: "paid",
+          }).select("foodName quantity totalAmount paymentMethod createdAt"),
 
-        FoodSale.find({
-          ...dateFilter,
-          paymentStatus: "paid"
-        }).select("foodName quantity totalAmount paymentMethod createdAt"),
+          DrinkSale.find({
+            ...dateFilter,
+            paymentStatus: "paid",
+          }).select("drinkName quantity totalAmount paymentMethod createdAt"),
 
-        DrinkSale.find({
-          ...dateFilter,
-          paymentStatus: "paid"
-        }).select("drinkName quantity totalAmount paymentMethod createdAt"),
+          ShopSale.find({
+            ...dateFilter,
+            paymentStatus: "paid",
+          }).select("itemName quantity totalAmount paymentMethod createdAt"),
 
-        ShopSale.find({
-          ...dateFilter,
-          paymentStatus: "paid"
-        }).select("itemName quantity totalAmount paymentMethod createdAt"),
-
-        Expense.find(dateFilter).select(
-          "name category amount paymentMethod description createdAt"
-        )
-      ]);
+          Expense.find(dateFilter).select(
+            "name category amount paymentMethod description createdAt",
+          ),
+        ]);
 
       const transactions = [];
 
       // Room booking payments
-      bookings.forEach(booking => {
-        booking.payments.forEach(payment => {
-
-          if (startDate &&
-              (payment.paymentDate < startDate ||
-               payment.paymentDate >= endDate)) {
+      bookings.forEach((booking) => {
+        booking.payments.forEach((payment) => {
+          if (
+            startDate &&
+            (payment.paymentDate < startDate || payment.paymentDate >= endDate)
+          ) {
             return;
           }
 
@@ -1473,13 +1428,13 @@ app.get(
             customer: booking.clientName || "Guest",
             description: `Room: ${booking.roomBooked || "N/A"}${payment.note ? " - " + payment.note : ""}`,
             paymentMethod: payment.paymentMethod || "N/A",
-            amount: Number(payment.amount) || 0
+            amount: Number(payment.amount) || 0,
           });
         });
       });
 
       // Food sales
-      foodSales.forEach(sale => {
+      foodSales.forEach((sale) => {
         transactions.push({
           date: sale.createdAt,
           type: "Food Sale",
@@ -1487,12 +1442,12 @@ app.get(
           customer: "Customer",
           description: `${sale.foodName} (Qty: ${sale.quantity})`,
           paymentMethod: sale.paymentMethod || "N/A",
-          amount: Number(sale.totalAmount) || 0
+          amount: Number(sale.totalAmount) || 0,
         });
       });
 
       // Drink sales
-      drinkSales.forEach(sale => {
+      drinkSales.forEach((sale) => {
         transactions.push({
           date: sale.createdAt,
           type: "Drink Sale",
@@ -1500,12 +1455,12 @@ app.get(
           customer: "Customer",
           description: `${sale.drinkName} (Qty: ${sale.quantity})`,
           paymentMethod: sale.paymentMethod || "N/A",
-          amount: Number(sale.totalAmount) || 0
+          amount: Number(sale.totalAmount) || 0,
         });
       });
 
       // Shop sales
-      shopSales.forEach(sale => {
+      shopSales.forEach((sale) => {
         transactions.push({
           date: sale.createdAt,
           type: "Shop Sale",
@@ -1513,12 +1468,12 @@ app.get(
           customer: "Customer",
           description: `${sale.itemName} (Qty: ${sale.quantity})`,
           paymentMethod: sale.paymentMethod || "N/A",
-          amount: Number(sale.totalAmount) || 0
+          amount: Number(sale.totalAmount) || 0,
         });
       });
 
       // Expenses
-      expenses.forEach(expense => {
+      expenses.forEach((expense) => {
         transactions.push({
           date: expense.createdAt,
           type: "Expense",
@@ -1526,29 +1481,26 @@ app.get(
           customer: "-",
           description: `${expense.name}${expense.description ? " - " + expense.description : ""}`,
           paymentMethod: expense.paymentMethod || "N/A",
-          amount: Number(expense.amount) || 0
+          amount: Number(expense.amount) || 0,
         });
       });
 
-      transactions.sort(
-        (a, b) => new Date(b.date) - new Date(a.date)
-      );
+      transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
 
       res.status(200).json({
         success: true,
         count: transactions.length,
-        transactions
+        transactions,
       });
-
     } catch (error) {
       console.error("Detailed transactions API error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Failed to load detailed transactions."
+        message: "Failed to load detailed transactions.",
       });
     }
-  }
+  },
 );
 
 // ==========================================
@@ -1559,27 +1511,26 @@ app.post("/api/drinks", authenticateJWT, async (req, res) => {
   try {
     const drink = new Drink({
       ...req.body,
-      userId: req.userId
+      userId: req.userId,
     });
 
     const savedDrink = await drink.save();
 
     await User.findByIdAndUpdate(req.userId, {
-      $push: { drinks: savedDrink._id }
+      $push: { drinks: savedDrink._id },
     });
 
     res.status(201).json({
       success: true,
       message: "Drink saved.",
-      drinkId: savedDrink._id
+      drinkId: savedDrink._id,
     });
-
   } catch (error) {
     console.error("Drink error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to save drink."
+      message: "Failed to save drink.",
     });
   }
 });
@@ -1592,31 +1543,29 @@ app.post("/api/shop", authenticateJWT, async (req, res) => {
   try {
     const shopItem = new ShopItem({
       ...req.body,
-      userId: req.userId
+      userId: req.userId,
     });
 
     const savedShopItem = await shopItem.save();
 
     await User.findByIdAndUpdate(req.userId, {
-      $push: { shopItems: savedShopItem._id }
+      $push: { shopItems: savedShopItem._id },
     });
 
     res.status(201).json({
       success: true,
       message: "Shop item saved.",
-      shopItemId: savedShopItem._id
+      shopItemId: savedShopItem._id,
     });
-
   } catch (error) {
     console.error("Shop item error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to save shop item."
+      message: "Failed to save shop item.",
     });
   }
 });
-
 
 // ==========================================
 // EXPENSE ROUTES
@@ -1629,7 +1578,7 @@ app.post("/api/expenses", authenticateJWT, async (req, res) => {
     if (!name || !category || !amount || Number(amount) <= 0) {
       return res.status(400).json({
         success: false,
-        message: "Please provide a valid expense name, category and amount."
+        message: "Please provide a valid expense name, category and amount.",
       });
     }
 
@@ -1639,94 +1588,96 @@ app.post("/api/expenses", authenticateJWT, async (req, res) => {
       amount: Number(amount),
       paymentMethod,
       description,
-      userId: req.userId
+      userId: req.userId,
     });
 
     const savedExpense = await expense.save();
 
     await User.findByIdAndUpdate(req.userId, {
-      $push: { expenses: savedExpense._id }
+      $push: { expenses: savedExpense._id },
     });
 
     res.status(201).json({
       success: true,
       message: "Expense saved successfully.",
-      expenseId: savedExpense._id
+      expenseId: savedExpense._id,
     });
-
   } catch (error) {
     console.error("Expense error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Failed to save expense."
+      message: "Failed to save expense.",
     });
   }
 });
-
-
 
 // ==========================================
 // ADMIN: GET ALL EXPENSES
 // ==========================================
 
-app.get("/api/admin/expenses", authenticateJWT, requireAdmin, async (req, res) => {
-  try {
-    const expenses = await Expense.find()
-      .populate("userId", "fullName email")
-      .sort({ createdAt: -1 });
+app.get(
+  "/api/admin/expenses",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const expenses = await Expense.find()
+        .populate("userId", "fullName email")
+        .sort({ createdAt: -1 });
 
-    res.status(200).json({
-      success: true,
-      expenses
-    });
+      res.status(200).json({
+        success: true,
+        expenses,
+      });
+    } catch (error) {
+      console.error("Fetch expenses error:", error);
 
-  } catch (error) {
-    console.error("Fetch expenses error:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to retrieve expenses."
-    });
-  }
-});
-
-
+      res.status(500).json({
+        success: false,
+        message: "Failed to retrieve expenses.",
+      });
+    }
+  },
+);
 
 // ==========================================
 // ADMIN: DELETE EXPENSE
 // ==========================================
 
-app.delete("/api/admin/expenses/:id", authenticateJWT, requireAdmin, async (req, res) => {
-  try {
-    const expense = await Expense.findByIdAndDelete(req.params.id);
+app.delete(
+  "/api/admin/expenses/:id",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const expense = await Expense.findByIdAndDelete(req.params.id);
 
-    if (!expense) {
-      return res.status(404).json({
+      if (!expense) {
+        return res.status(404).json({
+          success: false,
+          message: "Expense not found.",
+        });
+      }
+
+      await User.findByIdAndUpdate(expense.userId, {
+        $pull: { expenses: expense._id },
+      });
+
+      res.status(200).json({
+        success: true,
+        message: "Expense deleted successfully.",
+      });
+    } catch (error) {
+      console.error("Delete expense error:", error);
+
+      res.status(500).json({
         success: false,
-        message: "Expense not found."
+        message: "Failed to delete expense.",
       });
     }
-
-    await User.findByIdAndUpdate(expense.userId, {
-      $pull: { expenses: expense._id }
-    });
-
-    res.status(200).json({
-      success: true,
-      message: "Expense deleted successfully."
-    });
-
-  } catch (error) {
-    console.error("Delete expense error:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to delete expense."
-    });
-  }
-});
-
+  },
+);
 
 // ==========================================
 // ADMIN: EDIT EXPENSE
@@ -1738,13 +1689,7 @@ app.put(
   requireAdmin,
   async (req, res) => {
     try {
-      const {
-        name,
-        category,
-        amount,
-        paymentMethod,
-        description
-      } = req.body;
+      const { name, category, amount, paymentMethod, description } = req.body;
 
       if (
         !name ||
@@ -1755,7 +1700,7 @@ app.put(
       ) {
         return res.status(400).json({
           success: false,
-          message: "Please provide valid expense details."
+          message: "Please provide valid expense details.",
         });
       }
 
@@ -1764,7 +1709,7 @@ app.put(
       if (!expense) {
         return res.status(404).json({
           success: false,
-          message: "Expense not found."
+          message: "Expense not found.",
         });
       }
 
@@ -1779,24 +1724,22 @@ app.put(
       res.status(200).json({
         success: true,
         message: "Expense updated successfully.",
-        expense
+        expense,
       });
-
     } catch (error) {
       console.error("Update expense error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Failed to update expense."
+        message: "Failed to update expense.",
       });
     }
-  }
+  },
 );
 
 // ==========================================
 // ADMIN DASHBOARD STATISTICS
 // ==========================================
-
 
 app.get(
   "/api/admin/dashboard",
@@ -1815,7 +1758,7 @@ app.get(
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
-        hourCycle: "h23"
+        hourCycle: "h23",
       });
 
       const getDateParts = (date) => {
@@ -1823,8 +1766,8 @@ app.get(
 
         return Object.fromEntries(
           parts
-            .filter(part => part.type !== "literal")
-            .map(part => [part.type, Number(part.value)])
+            .filter((part) => part.type !== "literal")
+            .map((part) => [part.type, Number(part.value)]),
         );
       };
 
@@ -1844,7 +1787,7 @@ app.get(
             parts.day,
             parts.hour,
             parts.minute,
-            parts.second
+            parts.second,
           );
 
           result += targetUTC - representedUTC;
@@ -1856,118 +1799,109 @@ app.get(
       const todayParts = getDateParts(new Date());
 
       const tomorrowDate = new Date(
-        Date.UTC(
-          todayParts.year,
-          todayParts.month - 1,
-          todayParts.day + 1
-        )
+        Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day + 1),
       );
 
       const startOfToday = ghanaMidnightToUTC(
         todayParts.year,
         todayParts.month,
-        todayParts.day
+        todayParts.day,
       );
 
       const startOfTomorrow = ghanaMidnightToUTC(
         tomorrowDate.getUTCFullYear(),
         tomorrowDate.getUTCMonth() + 1,
-        tomorrowDate.getUTCDate()
+        tomorrowDate.getUTCDate(),
       );
 
       // Only bookings created today.
       const todayBookingFilter = {
         createdAt: {
           $gte: startOfToday,
-          $lt: startOfTomorrow
-        }
+          $lt: startOfTomorrow,
+        },
       };
 
+      const [
+        totalBookings,
+        totalRevenueResult,
+        bookedBookings,
+        availableBookings,
+        totalCheckIns,
+        totalCheckOuts,
+        totalStaff,
+        recentBookings,
+      ] = await Promise.all([
+        // Today's bookings.
+        Booking.countDocuments(todayBookingFilter),
 
-const [
-  totalBookings,
-  totalRevenueResult,
-  bookedBookings,
-  availableBookings,
-  totalCheckIns,
-  totalCheckOuts,
-  totalStaff,
-  recentBookings
-] = await Promise.all([
+        // Actual payments received today.
+        Booking.aggregate([
+          {
+            $unwind: "$payments",
+          },
+          {
+            $match: {
+              "payments.paymentDate": {
+                $gte: startOfToday,
+                $lt: startOfTomorrow,
+              },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              total: {
+                $sum: "$payments.amount",
+              },
+            },
+          },
+        ]),
 
-  // Today's bookings.
-  Booking.countDocuments(todayBookingFilter),
+        // Today's booked reservations.
+        Booking.countDocuments({
+          ...todayBookingFilter,
+          status: "booked",
+        }),
 
-  // Actual payments received today.
-  Booking.aggregate([
-    {
-      $unwind: "$payments"
-    },
-    {
-      $match: {
-        "payments.paymentDate": {
-          $gte: startOfToday,
-          $lt: startOfTomorrow
-        }
-      }
-    },
-    {
-      $group: {
-        _id: null,
-        total: {
-          $sum: "$payments.amount"
-        }
-      }
-    }
-  ]),
+        // Today's available reservations.
+        Booking.countDocuments({
+          ...todayBookingFilter,
+          status: "available",
+        }),
 
-  // Today's booked reservations.
-  Booking.countDocuments({
-    ...todayBookingFilter,
-    status: "booked"
-  }),
+        // Guests scheduled to check in today.
+        Booking.countDocuments({
+          arrivalDate: {
+            $gte: startOfToday,
+            $lt: startOfTomorrow,
+          },
+          status: "booked",
+        }),
 
-  // Today's available reservations.
-  Booking.countDocuments({
-    ...todayBookingFilter,
-    status: "available"
-  }),
+        // Guests scheduled to check out today.
+        Booking.countDocuments({
+          departureDate: {
+            $gte: startOfToday,
+            $lt: startOfTomorrow,
+          },
+          status: "booked",
+        }),
 
-  // Guests scheduled to check in today.
-  Booking.countDocuments({
-    arrivalDate: {
-      $gte: startOfToday,
-      $lt: startOfTomorrow
-    },
-    status: "booked"
-  }),
+        // All registered staff.
+        User.countDocuments({
+          role: "staff",
+        }),
 
-  // Guests scheduled to check out today.
-  Booking.countDocuments({
-    departureDate: {
-      $gte: startOfToday,
-      $lt: startOfTomorrow
-    },
-    status: "booked"
-  }),
-
-  // All registered staff.
-  User.countDocuments({
-    role: "staff"
-  }),
-
-  // Keep the latest five bookings.
-  Booking.find()
-    .sort({ _id: -1 })
-    .limit(5)
-    .select(
-      "clientName phoneNumber roomBooked amountPaid status arrivalDate departureDate"
-    )
-    .lean()
-
-]);
-;
-
+        // Keep the latest five bookings.
+        Booking.find()
+          .sort({ _id: -1 })
+          .limit(5)
+          .select(
+            "clientName phoneNumber roomBooked amountPaid status arrivalDate departureDate",
+          )
+          .lean(),
+      ]);
       res.status(200).json({
         success: true,
         statistics: {
@@ -1977,56 +1911,47 @@ const [
           availableBookings,
           totalCheckIns,
           totalCheckOuts,
-          totalStaff
+          totalStaff,
         },
-        recentBookings
+        recentBookings,
       });
-
     } catch (error) {
       console.error("Admin dashboard error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Failed to load dashboard statistics."
+        message: "Failed to load dashboard statistics.",
       });
     }
-  }
+  },
 );
-
 
 // ==========================================
 // GET ALL STAFF AND ADMIN ACCOUNTS
 // GET /api/admin/staff
 // ==========================================
 
-app.get(
-  "/api/admin/staff",
-  authenticateJWT,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const users = await User.find()
-        .select("fullName email phone role profileImage createdAt isActive ")
-        .sort({ createdAt: -1 })
-        .lean();
+app.get("/api/admin/staff", authenticateJWT, requireAdmin, async (req, res) => {
+  try {
+    const users = await User.find()
+      .select("fullName email phone role profileImage createdAt isActive ")
+      .sort({ createdAt: -1 })
+      .lean();
 
-      return res.status(200).json({
-        success: true,
-        count: users.length,
-        users
-      });
+    return res.status(200).json({
+      success: true,
+      count: users.length,
+      users,
+    });
+  } catch (error) {
+    console.error("Load staff error:", error);
 
-    } catch (error) {
-      console.error("Load staff error:", error);
-
-      return res.status(500).json({
-        success: false,
-        message: "Failed to load staff accounts."
-      });
-    }
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load staff accounts.",
+    });
   }
-);
-
+});
 
 // ==========================================
 // ADMIN: UPDATE STAFF INFORMATION
@@ -2046,7 +1971,7 @@ app.put(
       if (!mongoose.isValidObjectId(id)) {
         return res.status(400).json({
           success: false,
-          message: "Invalid staff account ID."
+          message: "Invalid staff account ID.",
         });
       }
 
@@ -2059,7 +1984,7 @@ app.put(
       ) {
         return res.status(400).json({
           success: false,
-          message: "Full name and email are required."
+          message: "Full name and email are required.",
         });
       }
 
@@ -2071,7 +1996,7 @@ app.put(
       if (!user) {
         return res.status(404).json({
           success: false,
-          message: "Staff account not found."
+          message: "Staff account not found.",
         });
       }
 
@@ -2079,20 +2004,20 @@ app.put(
       if (String(user._id) === String(req.userId)) {
         return res.status(403).json({
           success: false,
-          message: "You cannot edit your own account through Staff Management."
+          message: "You cannot edit your own account through Staff Management.",
         });
       }
 
       // Check whether another account uses this email
       const existingEmail = await User.findOne({
         email: normalizedEmail,
-        _id: { $ne: id }
+        _id: { $ne: id },
       });
 
       if (existingEmail) {
         return res.status(409).json({
           success: false,
-          message: "This email address is already in use."
+          message: "This email address is already in use.",
         });
       }
 
@@ -2100,9 +2025,7 @@ app.put(
       user.fullName = fullName.trim();
       user.email = normalizedEmail;
       user.phone =
-        typeof phone === "string" && phone.trim()
-          ? phone.trim()
-          : null;
+        typeof phone === "string" && phone.trim() ? phone.trim() : null;
 
       await user.save();
 
@@ -2117,22 +2040,19 @@ app.put(
           role: user.role,
           profileImage: user.profileImage,
           createdAt: user.createdAt,
-          isActive: user.isActive
-        }
+          isActive: user.isActive,
+        },
       });
-
     } catch (error) {
       console.error("Update staff error:", error);
 
       return res.status(500).json({
         success: false,
-        message: "Failed to update staff information."
+        message: "Failed to update staff information.",
       });
     }
-  }
+  },
 );
-
-
 
 // ==========================================
 // ADMIN: ACTIVATE / DEACTIVATE STAFF ACCOUNT
@@ -2152,7 +2072,7 @@ app.patch(
       if (!mongoose.isValidObjectId(id)) {
         return res.status(400).json({
           success: false,
-          message: "Invalid staff account ID."
+          message: "Invalid staff account ID.",
         });
       }
 
@@ -2160,7 +2080,7 @@ app.patch(
       if (typeof isActive !== "boolean") {
         return res.status(400).json({
           success: false,
-          message: "Account status must be true or false."
+          message: "Account status must be true or false.",
         });
       }
 
@@ -2170,18 +2090,15 @@ app.patch(
       if (!user) {
         return res.status(404).json({
           success: false,
-          message: "Staff account not found."
+          message: "Staff account not found.",
         });
       }
 
       // Prevent administrators from deactivating themselves
-      if (
-        String(user._id) === String(req.userId) &&
-        isActive === false
-      ) {
+      if (String(user._id) === String(req.userId) && isActive === false) {
         return res.status(403).json({
           success: false,
-          message: "You cannot deactivate your own account."
+          message: "You cannot deactivate your own account.",
         });
       }
 
@@ -2200,19 +2117,18 @@ app.patch(
           fullName: user.fullName,
           email: user.email,
           role: user.role,
-          isActive: user.isActive
-        }
+          isActive: user.isActive,
+        },
       });
-
     } catch (error) {
       console.error("Update staff status error:", error);
 
       return res.status(500).json({
         success: false,
-        message: "Unable to update staff account status."
+        message: "Unable to update staff account status.",
       });
     }
-  }
+  },
 );
 
 // ==========================================
@@ -2226,22 +2142,16 @@ app.get(
   requireAdmin,
   async (req, res) => {
     try {
-
       // 1. Get pagination parameters
       const page = Math.max(1, parseInt(req.query.page) || 1);
 
-      const limit = Math.min(
-        100,
-        Math.max(1, parseInt(req.query.limit) || 10)
-      );
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 10));
 
       const skip = (page - 1) * limit;
-
 
       // 2. Get search and status filters
       const search = (req.query.search || "").trim();
       const status = req.query.status || "all";
-
 
       // 3. Build MongoDB filter
       const filter = {};
@@ -2250,25 +2160,20 @@ app.get(
         if (!["booked", "available"].includes(status)) {
           return res.status(400).json({
             success: false,
-            message: "Invalid booking status."
+            message: "Invalid booking status.",
           });
         }
 
         filter.status = status;
       }
 
-
       // 4. Search guest name, phone number or booking ID
       if (search) {
-
-        const escapedSearch = search.replace(
-          /[.*+?^${}()|[\]\\]/g,
-          "\\$&"
-        );
+        const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
         const searchConditions = [
           { clientName: { $regex: escapedSearch, $options: "i" } },
-          { phoneNumber: { $regex: escapedSearch, $options: "i" } }
+          { phoneNumber: { $regex: escapedSearch, $options: "i" } },
         ];
 
         // Allow exact MongoDB booking ID searches
@@ -2279,10 +2184,8 @@ app.get(
         filter.$or = searchConditions;
       }
 
-
       // 5. Count matching bookings
       const total = await Booking.countDocuments(filter);
-
 
       // 6. Retrieve only the requested page
       const bookings = await Booking.find(filter)
@@ -2290,15 +2193,12 @@ app.get(
         .skip(skip)
         .limit(limit)
         .select(
-          "clientName phoneNumber roomBooked daysOfStay paymentMethod amountPaid payments arrivalDate departureDate timeIn timeOfDeparture status userId createdAt"
-          
+          "clientName phoneNumber roomBooked daysOfStay paymentMethod amountPaid payments arrivalDate departureDate timeIn timeOfDeparture status userId createdAt",
         )
         .lean();
 
-
       // 7. Calculate pagination information
       const totalPages = Math.ceil(total / limit);
-
 
       // 8. Send response
       res.status(200).json({
@@ -2309,29 +2209,23 @@ app.get(
         totalPages,
         hasNextPage: page < totalPages,
         hasPrevPage: page > 1,
-        bookings
+        bookings,
       });
-
     } catch (error) {
-
       console.error("Admin bookings error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Unable to retrieve bookings."
+        message: "Unable to retrieve bookings.",
       });
-
     }
-  }
+  },
 );
-
-
 
 // ==========================================
 // UPDATE BOOKING - ADMIN ONLY
 // PAYMENT TOTALS ARE NOT EDITABLE HERE
 // ==========================================
-
 
 app.put(
   "/api/admin/bookings/:id",
@@ -2344,7 +2238,7 @@ app.put(
       if (!mongoose.isValidObjectId(id)) {
         return res.status(400).json({
           success: false,
-          message: "Invalid booking ID."
+          message: "Invalid booking ID.",
         });
       }
 
@@ -2359,7 +2253,7 @@ app.put(
         "timeIn",
         "timeOfDeparture",
         "departureDate",
-        "status"
+        "status",
       ];
 
       const updates = {};
@@ -2377,7 +2271,7 @@ app.put(
         if (!Number.isFinite(value) || value < 0) {
           return res.status(400).json({
             success: false,
-            message: "Invalid days of stay."
+            message: "Invalid days of stay.",
           });
         }
 
@@ -2392,7 +2286,7 @@ app.put(
           if (Number.isNaN(date.getTime())) {
             return res.status(400).json({
               success: false,
-              message: `Invalid ${field}.`
+              message: `Invalid ${field}.`,
             });
           }
 
@@ -2407,14 +2301,14 @@ app.put(
       ) {
         return res.status(400).json({
           success: false,
-          message: "Invalid booking status."
+          message: "Invalid booking status.",
         });
       }
 
       if (Object.keys(updates).length === 0) {
         return res.status(400).json({
           success: false,
-          message: "No valid booking details provided."
+          message: "No valid booking details provided.",
         });
       }
 
@@ -2423,7 +2317,7 @@ app.put(
       if (!existingBooking) {
         return res.status(404).json({
           success: false,
-          message: "Booking not found."
+          message: "Booking not found.",
         });
       }
 
@@ -2437,19 +2331,15 @@ app.put(
           ? updates.departureDate
           : existingBooking.departureDate;
 
-      if (
-        arrivalDate &&
-        departureDate &&
-        departureDate < arrivalDate
-      ) {
+      if (arrivalDate && departureDate && departureDate < arrivalDate) {
         return res.status(400).json({
           success: false,
-          message: "Departure date cannot be before arrival date."
+          message: "Departure date cannot be before arrival date.",
         });
       }
 
       // Check whether any actual values are changing
-      const changedFields = Object.keys(updates).filter(field => {
+      const changedFields = Object.keys(updates).filter((field) => {
         const oldValue = existingBooking[field];
         const newValue = updates[field];
 
@@ -2463,7 +2353,7 @@ app.put(
       const updatedBooking = await Booking.findByIdAndUpdate(
         id,
         { $set: updates },
-        { new: true, runValidators: true }
+        { new: true, runValidators: true },
       );
 
       // RECORD BOOKING UPDATE ACTIVITY
@@ -2474,30 +2364,31 @@ app.put(
             description: `Booking details updated for ${updatedBooking.clientName}. Changed: ${changedFields.join(", ")}.`,
             bookingId: updatedBooking._id,
             guestName: updatedBooking.clientName,
-            performedBy: req.userId
+            performedBy: req.userId,
           });
         } catch (activityError) {
-          console.error("Booking update activity logging error:", activityError);
+          console.error(
+            "Booking update activity logging error:",
+            activityError,
+          );
         }
       }
 
       res.status(200).json({
         success: true,
         message: "Booking updated successfully.",
-        booking: updatedBooking
+        booking: updatedBooking,
       });
-
     } catch (error) {
       console.error("Update booking error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Unable to update booking."
+        message: "Unable to update booking.",
       });
     }
-  }
+  },
 );
-
 
 // ===============================
 // ADMIN DAILY ACTIVITY
@@ -2518,36 +2409,28 @@ app.get(
         timeZone: "Africa/Accra",
         year: "numeric",
         month: "2-digit",
-        day: "2-digit"
+        day: "2-digit",
       }).formatToParts(now);
 
-      const year = Number(
-        dateParts.find(part => part.type === "year").value
-      );
+      const year = Number(dateParts.find((part) => part.type === "year").value);
 
       const month = Number(
-        dateParts.find(part => part.type === "month").value
+        dateParts.find((part) => part.type === "month").value,
       );
 
-      const day = Number(
-        dateParts.find(part => part.type === "day").value
-      );
+      const day = Number(dateParts.find((part) => part.type === "day").value);
 
       // Ghana uses UTC+0
-      const startOfDay = new Date(
-        Date.UTC(year, month - 1, day)
-      );
+      const startOfDay = new Date(Date.UTC(year, month - 1, day));
 
-      const startOfTomorrow = new Date(
-        Date.UTC(year, month - 1, day + 1)
-      );
+      const startOfTomorrow = new Date(Date.UTC(year, month - 1, day + 1));
 
       // Retrieve today's activities
       const activities = await Activity.find({
         createdAt: {
           $gte: startOfDay,
-          $lt: startOfTomorrow
-        }
+          $lt: startOfTomorrow,
+        },
       })
         .populate("performedBy", "fullName role")
         .sort({ createdAt: -1 })
@@ -2557,21 +2440,18 @@ app.get(
       res.status(200).json({
         success: true,
         count: activities.length,
-        activities
+        activities,
       });
-
     } catch (error) {
       console.error("Daily activity error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Unable to load daily activities."
+        message: "Unable to load daily activities.",
       });
     }
-  }
+  },
 );
-
-
 
 // ========================================
 // ACTIVITY HISTORY - ALL RECORDS
@@ -2583,14 +2463,11 @@ app.get(
   requireAdmin,
   async (req, res) => {
     try {
-      const page = Math.max(
-        Number.parseInt(req.query.page, 10) || 1,
-        1
-      );
+      const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
 
       const limit = Math.min(
         Math.max(Number.parseInt(req.query.limit, 10) || 10, 1),
-        50
+        50,
       );
 
       const { search, type, staff, from, to } = req.query;
@@ -2600,31 +2477,27 @@ app.get(
 
       // Search descriptions and guest names
       if (search && search.trim()) {
-        const escapedSearch = search.trim().replace(
-          /[.*+?^${}()|[\]\\]/g,
-          "\\$&"
-        );
+        const escapedSearch = search
+          .trim()
+          .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
         const searchRegex = new RegExp(escapedSearch, "i");
 
-        filter.$or = [
-          { description: searchRegex },
-          { guestName: searchRegex }
-        ];
+        filter.$or = [{ description: searchRegex }, { guestName: searchRegex }];
       }
 
       // Filter by activity type
       const allowedTypes = [
         "booking_created",
         "payment_received",
-        "booking_updated"
+        "booking_updated",
       ];
 
       if (type && type !== "all") {
         if (!allowedTypes.includes(type)) {
           return res.status(400).json({
             success: false,
-            message: "Invalid activity type."
+            message: "Invalid activity type.",
           });
         }
 
@@ -2636,7 +2509,7 @@ app.get(
         if (!mongoose.Types.ObjectId.isValid(staff)) {
           return res.status(400).json({
             success: false,
-            message: "Invalid staff member."
+            message: "Invalid staff member.",
           });
         }
 
@@ -2653,7 +2526,7 @@ app.get(
           if (Number.isNaN(startDate.getTime())) {
             return res.status(400).json({
               success: false,
-              message: "Invalid start date."
+              message: "Invalid start date.",
             });
           }
 
@@ -2666,7 +2539,7 @@ app.get(
           if (Number.isNaN(endDate.getTime())) {
             return res.status(400).json({
               success: false,
-              message: "Invalid end date."
+              message: "Invalid end date.",
             });
           }
 
@@ -2678,12 +2551,11 @@ app.get(
         if (
           from &&
           to &&
-          new Date(`${from}T00:00:00.000Z`) >
-            new Date(`${to}T00:00:00.000Z`)
+          new Date(`${from}T00:00:00.000Z`) > new Date(`${to}T00:00:00.000Z`)
         ) {
           return res.status(400).json({
             success: false,
-            message: "The start date cannot be after the end date."
+            message: "The start date cannot be after the end date.",
           });
         }
       }
@@ -2701,12 +2573,12 @@ app.get(
 
         Activity.countDocuments(filter),
 
-        Activity.distinct("performedBy")
+        Activity.distinct("performedBy"),
       ]);
 
       // Get staff members for the staff filter
       const staffOptions = await User.find({
-        _id: { $in: staffIds }
+        _id: { $in: staffIds },
       })
         .select("fullName role")
         .sort({ fullName: 1 })
@@ -2719,20 +2591,19 @@ app.get(
           currentPage: page,
           limit,
           totalRecords: total,
-          totalPages: Math.ceil(total / limit)
+          totalPages: Math.ceil(total / limit),
         },
-        staffOptions
+        staffOptions,
       });
-
     } catch (error) {
       console.error("Activity history error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Unable to load activity history."
+        message: "Unable to load activity history.",
       });
     }
-  }
+  },
 );
 
 // ==========================================
@@ -2745,11 +2616,11 @@ function getGhanaDateString(date = new Date()) {
     timeZone: "Africa/Accra",
     year: "numeric",
     month: "2-digit",
-    day: "2-digit"
+    day: "2-digit",
   }).formatToParts(date);
 
   const values = {};
-  parts.forEach(part => {
+  parts.forEach((part) => {
     values[part.type] = part.value;
   });
 
@@ -2757,29 +2628,29 @@ function getGhanaDateString(date = new Date()) {
 }
 
 function getGhanaAttendanceTime(date = new Date()) {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-        timeZone: "Africa/Accra",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23"
-    }).formatToParts(date);
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Accra",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
 
-    const values = {};
+  const values = {};
 
-    parts.forEach(part => {
-        values[part.type] = part.value;
-    });
+  parts.forEach((part) => {
+    values[part.type] = part.value;
+  });
 
-    return {
-        year: Number(values.year),
-        month: Number(values.month),
-        day: Number(values.day),
-        hour: Number(values.hour),
-        minute: Number(values.minute)
-    };
+  return {
+    year: Number(values.year),
+    month: Number(values.month),
+    day: Number(values.day),
+    hour: Number(values.hour),
+    minute: Number(values.minute),
+  };
 }
 
 // Basic public PIN-attempt protection.
@@ -2808,7 +2679,7 @@ function recordAttendancePinFailure(req, staffId) {
   const key = getAttendanceAttemptKey(req, staffId);
   const attempt = attendancePinAttempts.get(key) || {
     count: 0,
-    blockedUntil: 0
+    blockedUntil: 0,
   };
 
   attempt.count += 1;
@@ -2830,7 +2701,7 @@ async function verifyAttendancePin(req, res, staffId, pin) {
   if (!staffId || !/^\d{6}$/.test(String(pin || ""))) {
     res.status(400).json({
       success: false,
-      message: "Please provide a valid staff ID and 6-digit PIN."
+      message: "Please provide a valid staff ID and 6-digit PIN.",
     });
     return null;
   }
@@ -2838,7 +2709,8 @@ async function verifyAttendancePin(req, res, staffId, pin) {
   if (isAttendancePinBlocked(req, staffId)) {
     res.status(429).json({
       success: false,
-      message: "Too many incorrect PIN attempts. Please try again in 15 minutes."
+      message:
+        "Too many incorrect PIN attempts. Please try again in 15 minutes.",
     });
     return null;
   }
@@ -2846,28 +2718,25 @@ async function verifyAttendancePin(req, res, staffId, pin) {
   const staff = await User.findOne({
     _id: staffId,
     role: "staff",
-    isActive: true
+    isActive: true,
   }).select("+attendancePinHash");
 
   if (!staff || !staff.attendancePinHash) {
     res.status(400).json({
       success: false,
-      message: "Staff account not found or attendance PIN has not been set."
+      message: "Staff account not found or attendance PIN has not been set.",
     });
     return null;
   }
 
-  const pinMatches = await bcrypt.compare(
-    String(pin),
-    staff.attendancePinHash
-  );
+  const pinMatches = await bcrypt.compare(String(pin), staff.attendancePinHash);
 
   if (!pinMatches) {
     recordAttendancePinFailure(req, staffId);
 
     res.status(401).json({
       success: false,
-      message: "Incorrect attendance PIN."
+      message: "Incorrect attendance PIN.",
     });
     return null;
   }
@@ -2875,7 +2744,6 @@ async function verifyAttendancePin(req, res, staffId, pin) {
   clearAttendancePinFailures(req, staffId);
   return staff;
 }
-
 
 // ------------------------------------------
 // PUBLIC: GET ACTIVE STAFF FOR ATTENDANCE
@@ -2885,7 +2753,7 @@ app.get("/api/attendance/staff", async (req, res) => {
   try {
     const staff = await User.find({
       role: "staff",
-      isActive: true
+      isActive: true,
     })
       .select("fullName")
       .sort({ fullName: 1 })
@@ -2893,22 +2761,20 @@ app.get("/api/attendance/staff", async (req, res) => {
 
     res.status(200).json({
       success: true,
-      staff: staff.map(person => ({
+      staff: staff.map((person) => ({
         _id: person._id,
-        fullName: person.fullName
-      }))
+        fullName: person.fullName,
+      })),
     });
-
   } catch (error) {
     console.error("Attendance staff list error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Unable to load staff list."
+      message: "Unable to load staff list.",
     });
   }
 });
-
 
 // ------------------------------------------
 // PROTECTED: STAFF SET THEIR OWN PIN
@@ -2921,7 +2787,7 @@ app.post("/api/attendance/set-pin", authenticateJWT, async (req, res) => {
     if (!/^\d{6}$/.test(String(pin || ""))) {
       return res.status(400).json({
         success: false,
-        message: "Your attendance PIN must contain exactly 6 digits."
+        message: "Your attendance PIN must contain exactly 6 digits.",
       });
     }
 
@@ -2930,7 +2796,7 @@ app.post("/api/attendance/set-pin", authenticateJWT, async (req, res) => {
     if (!staff || staff.role !== "staff" || !staff.isActive) {
       return res.status(403).json({
         success: false,
-        message: "Only active staff members can set an attendance PIN."
+        message: "Only active staff members can set an attendance PIN.",
       });
     }
 
@@ -2939,19 +2805,17 @@ app.post("/api/attendance/set-pin", authenticateJWT, async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: "Your attendance PIN has been saved."
+      message: "Your attendance PIN has been saved.",
     });
-
   } catch (error) {
     console.error("Set attendance PIN error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Unable to save attendance PIN."
+      message: "Unable to save attendance PIN.",
     });
   }
 });
-
 
 // ------------------------------------------
 // PUBLIC: STAFF CLOCK IN
@@ -2964,7 +2828,7 @@ app.post("/api/attendance/clock-in", async (req, res) => {
     if (!["day", "night"].includes(shift)) {
       return res.status(400).json({
         success: false,
-        message: "Please select either the day or night shift."
+        message: "Please select either the day or night shift.",
       });
     }
 
@@ -2977,8 +2841,7 @@ app.post("/api/attendance/clock-in", async (req, res) => {
     // Get the current Ghana date and time.
     const ghanaTime = getGhanaAttendanceTime(now);
 
-    const currentMinutes =
-      (ghanaTime.hour * 60) + ghanaTime.minute;
+    const currentMinutes = ghanaTime.hour * 60 + ghanaTime.minute;
 
     let workDate = getGhanaDateString(now);
 
@@ -2987,7 +2850,8 @@ app.post("/api/attendance/clock-in", async (req, res) => {
       if (currentMinutes < 330 || currentMinutes >= 1050) {
         return res.status(400).json({
           success: false,
-          message: "Day shift clock-in is only available between 5:30 AM and 5:29 PM Ghana time."
+          message:
+            "Day shift clock-in is only available between 5:30 AM and 5:29 PM Ghana time.",
         });
       }
     }
@@ -2997,17 +2861,16 @@ app.post("/api/attendance/clock-in", async (req, res) => {
       if (currentMinutes >= 330 && currentMinutes < 1050) {
         return res.status(400).json({
           success: false,
-          message: "Night shift clock-in is only available between 5:30 PM and 5:29 AM Ghana time."
+          message:
+            "Night shift clock-in is only available between 5:30 PM and 5:29 AM Ghana time.",
         });
       }
 
       // After midnight, assign the previous Ghana date.
       if (currentMinutes < 330) {
-        const yesterday = new Date(Date.UTC(
-          ghanaTime.year,
-          ghanaTime.month - 1,
-          ghanaTime.day - 1
-        ));
+        const yesterday = new Date(
+          Date.UTC(ghanaTime.year, ghanaTime.month - 1, ghanaTime.day - 1),
+        );
 
         workDate = yesterday.toISOString().slice(0, 10);
       }
@@ -3016,13 +2879,11 @@ app.post("/api/attendance/clock-in", async (req, res) => {
     // Official shift starting time.
     // Ghana uses UTC+0.
     const shiftStart = new Date(
-      `${workDate}T${shift === "day" ? "06:00:00" : "18:00:00"}.000Z`
+      `${workDate}T${shift === "day" ? "06:00:00" : "18:00:00"}.000Z`,
     );
 
     // 30-minute late grace period.
-    const graceEnd = new Date(
-      shiftStart.getTime() + (30 * 60 * 1000)
-    );
+    const graceEnd = new Date(shiftStart.getTime() + 30 * 60 * 1000);
 
     const isLate = now > graceEnd;
 
@@ -3034,7 +2895,7 @@ app.post("/api/attendance/clock-in", async (req, res) => {
     const existingRecord = await Attendance.findOne({
       staffId: staff._id,
       shift,
-      workDate
+      workDate,
     });
 
     if (existingRecord) {
@@ -3042,7 +2903,22 @@ app.post("/api/attendance/clock-in", async (req, res) => {
         success: false,
         message: existingRecord.clockOut
           ? "Attendance has already been completed for this shift."
-          : "You are already clocked in for this shift."
+          : "You are already clocked in for this shift.",
+      });
+    }
+
+    // Prevent staff from clocking into another shift
+    // while they still have an active attendance record.
+    const activeAttendance = await Attendance.findOne({
+      staffId: staff._id,
+      status: "on-duty",
+      clockOut: null,
+    });
+
+    if (activeAttendance) {
+      return res.status(409).json({
+        success: false,
+        message: `You are still clocked in for the ${activeAttendance.shift} shift. Please clock out before starting another shift.`,
       });
     }
 
@@ -3055,7 +2931,7 @@ app.post("/api/attendance/clock-in", async (req, res) => {
       clockIn: now,
       isLate,
       lateMinutes,
-      status: "on-duty"
+      status: "on-duty",
     });
 
     res.status(201).json({
@@ -3063,14 +2939,13 @@ app.post("/api/attendance/clock-in", async (req, res) => {
       message: isLate
         ? "Clock-in recorded. You arrived late."
         : "Clock-in recorded successfully.",
-      attendance
+      attendance,
     });
-
   } catch (error) {
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
-        message: "Attendance has already been recorded for this shift."
+        message: "Attendance has already been recorded for this shift.",
       });
     }
 
@@ -3078,11 +2953,10 @@ app.post("/api/attendance/clock-in", async (req, res) => {
 
     res.status(500).json({
       success: false,
-      message: "Unable to record clock-in."
+      message: "Unable to record clock-in.",
     });
   }
 });
-
 
 // ------------------------------------------
 // PUBLIC: STAFF CLOCK OUT
@@ -3099,13 +2973,13 @@ app.post("/api/attendance/clock-out", async (req, res) => {
     const attendance = await Attendance.findOne({
       staffId: staff._id,
       clockOut: null,
-      status: "on-duty"
+      status: "on-duty",
     }).sort({ clockIn: -1 });
 
     if (!attendance) {
       return res.status(404).json({
         success: false,
-        message: "You do not have an active clock-in."
+        message: "You do not have an active clock-in.",
       });
     }
 
@@ -3116,13 +2990,13 @@ app.post("/api/attendance/clock-out", async (req, res) => {
     if (durationMs <= 0) {
       return res.status(400).json({
         success: false,
-        message: "Clock-out time must be after clock-in time."
+        message: "Clock-out time must be after clock-in time.",
       });
     }
 
     attendance.clockOut = now;
     attendance.workingHours = Number(
-      (durationMs / (1000 * 60 * 60)).toFixed(2)
+      (durationMs / (1000 * 60 * 60)).toFixed(2),
     );
     attendance.status = attendance.isLate ? "late" : "present";
 
@@ -3131,19 +3005,17 @@ app.post("/api/attendance/clock-out", async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Clock-out recorded successfully.",
-      attendance
+      attendance,
     });
-
   } catch (error) {
     console.error("Attendance clock-out error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Unable to record clock-out."
+      message: "Unable to record clock-out.",
     });
   }
 });
-
 
 // ------------------------------------------
 // ADMIN: ATTENDANCE OVERVIEW
@@ -3160,26 +3032,28 @@ app.get(
       const [onDuty, todayRecords, activeStaff] = await Promise.all([
         Attendance.find({
           status: "on-duty",
-          clockOut: null
-        }).sort({ clockIn: -1 }).lean(),
+          clockOut: null,
+        })
+          .sort({ clockIn: -1 })
+          .lean(),
 
         Attendance.find({
-          workDate: today
-        }).sort({ clockIn: -1 }).lean(),
+          workDate: today,
+        })
+          .sort({ clockIn: -1 })
+          .lean(),
 
         User.countDocuments({
           role: "staff",
-          isActive: true
-        })
+          isActive: true,
+        }),
       ]);
 
       const presentToday = todayRecords.filter(
-        record => record.clockOut !== null
+        (record) => record.clockOut !== null,
       ).length;
 
-      const lateToday = todayRecords.filter(
-        record => record.isLate
-      ).length;
+      const lateToday = todayRecords.filter((record) => record.isLate).length;
 
       res.status(200).json({
         success: true,
@@ -3189,20 +3063,18 @@ app.get(
         presentToday,
         lateToday,
         onDuty,
-        todayRecords
+        todayRecords,
       });
-
     } catch (error) {
       console.error("Attendance overview error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Unable to load attendance overview."
+        message: "Unable to load attendance overview.",
       });
     }
-  }
+  },
 );
-
 
 // ------------------------------------------
 // ADMIN: ATTENDANCE HISTORY AND FILTERS
@@ -3220,7 +3092,7 @@ app.get(
         shift,
         status,
         startDate,
-        endDate
+        endDate,
       } = req.query;
 
       const today = getGhanaDateString();
@@ -3250,19 +3122,19 @@ app.get(
 
         fromDate = getGhanaDateString(monday);
       } else if (period === "month" || period === "last-month") {
-        const monthStart = new Date(Date.UTC(
-          todayDate.getUTCFullYear(),
-          todayDate.getUTCMonth(),
-          1
-        ));
+        const monthStart = new Date(
+          Date.UTC(todayDate.getUTCFullYear(), todayDate.getUTCMonth(), 1),
+        );
 
         if (period === "last-month") {
           monthStart.setUTCMonth(monthStart.getUTCMonth() - 1);
-          const lastDay = new Date(Date.UTC(
-            monthStart.getUTCFullYear(),
-            monthStart.getUTCMonth() + 1,
-            0
-          ));
+          const lastDay = new Date(
+            Date.UTC(
+              monthStart.getUTCFullYear(),
+              monthStart.getUTCMonth() + 1,
+              0,
+            ),
+          );
           toDate = getGhanaDateString(lastDay);
         }
 
@@ -3271,7 +3143,7 @@ app.get(
         if (!startDate || !endDate) {
           return res.status(400).json({
             success: false,
-            message: "Please provide both startDate and endDate."
+            message: "Please provide both startDate and endDate.",
           });
         }
 
@@ -3282,7 +3154,7 @@ app.get(
         ) {
           return res.status(400).json({
             success: false,
-            message: "Please provide a valid custom date range."
+            message: "Please provide a valid custom date range.",
           });
         }
 
@@ -3294,7 +3166,7 @@ app.get(
       } else {
         return res.status(400).json({
           success: false,
-          message: "Invalid attendance period."
+          message: "Invalid attendance period.",
         });
       }
 
@@ -3303,7 +3175,7 @@ app.get(
       if (fromDate && toDate) {
         filter.workDate = {
           $gte: fromDate,
-          $lte: toDate
+          $lte: toDate,
         };
       }
 
@@ -3324,43 +3196,38 @@ app.get(
         .sort({ workDate: -1, clockIn: -1 })
         .lean();
 
-      const completedRecords = records.filter(
-        record => record.clockOut
-      );
+      const completedRecords = records.filter((record) => record.clockOut);
 
       const totalHours = completedRecords.reduce(
         (total, record) => total + Number(record.workingHours || 0),
-        0
+        0,
       );
 
       const uniquePresentDates = new Set(
-        records.map(record => `${record.staffId}_${record.workDate}`)
+        records.map((record) => `${record.staffId}_${record.workDate}`),
       );
 
       res.status(200).json({
         success: true,
         period,
         totalRecords: records.length,
-        totalLateArrivals: records.filter(record => record.isLate).length,
+        totalLateArrivals: records.filter((record) => record.isLate).length,
         daysPresent: uniquePresentDates.size,
         averageWorkingHours: completedRecords.length
           ? Number((totalHours / completedRecords.length).toFixed(2))
           : 0,
-        records
+        records,
       });
-
     } catch (error) {
       console.error("Attendance history error:", error);
 
       res.status(500).json({
         success: false,
-        message: "Unable to load attendance history."
+        message: "Unable to load attendance history.",
       });
     }
-  }
+  },
 );
-
-
 
 // ------------------------------------------
 // PUBLIC: STAFF VIEW THEIR OWN ATTENDANCE
@@ -3375,28 +3242,22 @@ app.post("/api/attendance/my-history", async (req, res) => {
     if (!staff) return;
 
     const records = await Attendance.find({
-      staffId: staff._id
+      staffId: staff._id,
     })
       .sort({ workDate: -1, clockIn: -1 })
       .limit(30)
       .lean();
 
-    const completedRecords = records.filter(
-      record => record.clockOut
-    );
+    const completedRecords = records.filter((record) => record.clockOut);
 
     const totalHours = completedRecords.reduce(
       (total, record) => total + Number(record.workingHours || 0),
-      0
+      0,
     );
 
-    const daysPresent = new Set(
-      records.map(record => record.workDate)
-    ).size;
+    const daysPresent = new Set(records.map((record) => record.workDate)).size;
 
-    const lateArrivals = records.filter(
-      record => record.isLate
-    ).length;
+    const lateArrivals = records.filter((record) => record.isLate).length;
 
     const averageHours = completedRecords.length
       ? Number((totalHours / completedRecords.length).toFixed(2))
@@ -3407,22 +3268,19 @@ app.post("/api/attendance/my-history", async (req, res) => {
       summary: {
         daysPresent,
         lateArrivals,
-        averageHours
+        averageHours,
       },
-      records
+      records,
     });
-
   } catch (error) {
     console.error("Staff attendance history error:", error);
 
     res.status(500).json({
       success: false,
-      message: "Unable to load your attendance history."
+      message: "Unable to load your attendance history.",
     });
   }
 });
-
-
 
 // ==========================================
 // 404 HANDLER
@@ -3432,7 +3290,7 @@ app.post("/api/attendance/my-history", async (req, res) => {
 app.use((req, res) => {
   res.status(404).json({
     success: false,
-    message: `Route not found: ${req.method} ${req.originalUrl}`
+    message: `Route not found: ${req.method} ${req.originalUrl}`,
   });
 });
 
@@ -3440,7 +3298,8 @@ app.use((req, res) => {
 // DATABASE CONNECTION & SERVER START
 // ==========================================
 
-mongoose.connect(process.env.MONGO_URI)
+mongoose
+  .connect(process.env.MONGO_URI)
   .then(() => {
     console.log("✅ Connected to MongoDB Atlas");
 
@@ -3448,7 +3307,7 @@ mongoose.connect(process.env.MONGO_URI)
       console.log(`🚀 RG Backend running on port ${PORT}`);
     });
   })
-  .catch(error => {
+  .catch((error) => {
     console.error("❌ MongoDB connection error:", error);
     process.exit(1);
   });
