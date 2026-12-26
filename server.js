@@ -28,6 +28,7 @@ const FoodSale = require("./models/foodSale");
 const DrinkSale = require("./models/drinkSale");
 const ShopSale = require("./models/ShopSale");
 const Attendance = require("./models/attendance");
+const Settings = require("./models/settings");
 const bcrypt = require("bcryptjs");
 
 const app = express();
@@ -3292,6 +3293,225 @@ app.post("/api/attendance/my-history", async (req, res) => {
     });
   }
 });
+
+
+
+// ==========================================
+// ADMIN SETTINGS
+// GET AND UPDATE GUESTHOUSE SETTINGS
+// ==========================================
+
+const getOrCreateSettings = async () => {
+  return await Settings.findOneAndUpdate(
+    { settingsKey: "royal-george-settings" },
+    { $setOnInsert: {} },
+    {
+      new: true,
+      upsert: true,
+      setDefaultsOnInsert: true,
+      runValidators: true,
+    }
+  );
+};
+
+// GET SETTINGS
+app.get(
+  "/api/admin/settings",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const settings = await getOrCreateSettings();
+
+      return res.status(200).json({
+        success: true,
+        settings,
+      });
+    } catch (error) {
+      console.error("Get settings error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to load system settings.",
+      });
+    }
+  }
+);
+
+// UPDATE SETTINGS
+app.put(
+  "/api/admin/settings",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const allowedFields = [
+        "guesthouseName",
+        "phone",
+        "email",
+        "website",
+        "address",
+        "logo",
+        "dayShiftStart",
+        "nightShiftStart",
+        "gracePeriodMinutes",
+        "currency",
+        "timezone",
+        "dateFormat",
+      ];
+
+      const updates = {};
+
+      for (const field of allowedFields) {
+        if (req.body[field] !== undefined) {
+          updates[field] = req.body[field];
+        }
+      }
+
+      if (Object.keys(updates).length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "No valid settings were provided.",
+        });
+      }
+
+      // Validate guesthouse name
+      if (
+        updates.guesthouseName !== undefined &&
+        (typeof updates.guesthouseName !== "string" ||
+          !updates.guesthouseName.trim())
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Guesthouse name cannot be empty.",
+        });
+      }
+
+      // Validate text fields
+      const textFields = [
+        "guesthouseName",
+        "phone",
+        "email",
+        "website",
+        "address",
+        "logo",
+      ];
+
+      for (const field of textFields) {
+        if (
+          updates[field] !== undefined &&
+          (typeof updates[field] !== "string" ||
+            updates[field].length > 500)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid ${field} value.`,
+          });
+        }
+
+        if (typeof updates[field] === "string") {
+          updates[field] = updates[field].trim();
+        }
+      }
+
+      // Validate shift times
+      const timeFields = ["dayShiftStart", "nightShiftStart"];
+
+      for (const field of timeFields) {
+        if (
+          updates[field] !== undefined &&
+          (typeof updates[field] !== "string" ||
+            !/^([01]\d|2[0-3]):[0-5]\d$/.test(updates[field]))
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid ${field}. Use HH:mm format.`,
+          });
+        }
+      }
+
+      // Validate grace period
+      if (updates.gracePeriodMinutes !== undefined) {
+        const grace = Number(updates.gracePeriodMinutes);
+
+        if (
+          !Number.isInteger(grace) ||
+          grace < 0 ||
+          grace > 180
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Grace period must be between 0 and 180 minutes.",
+          });
+        }
+
+        updates.gracePeriodMinutes = grace;
+      }
+
+      // Validate currency
+      if (
+        updates.currency !== undefined &&
+        !["GHS", "USD", "GBP", "EUR", "NGN"].includes(updates.currency)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid currency selection.",
+        });
+      }
+
+      // Validate date format
+      if (
+        updates.dateFormat !== undefined &&
+        !["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].includes(
+          updates.dateFormat
+        )
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid date format selection.",
+        });
+      }
+
+      // Validate timezone
+      if (updates.timezone !== undefined) {
+        try {
+          new Intl.DateTimeFormat("en-US", {
+            timeZone: updates.timezone,
+          });
+        } catch {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid timezone selection.",
+          });
+        }
+      }
+
+      const settings = await Settings.findOneAndUpdate(
+        { settingsKey: "royal-george-settings" },
+        { $set: updates, $setOnInsert: {} },
+        {
+          new: true,
+          upsert: true,
+          setDefaultsOnInsert: true,
+          runValidators: true,
+        }
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: "Settings updated successfully.",
+        settings,
+      });
+    } catch (error) {
+      console.error("Update settings error:", error);
+
+      return res.status(500).json({
+        success: false,
+        message: "Unable to update system settings.",
+      });
+    }
+  }
+);
 
 // ==========================================
 // 404 HANDLER
