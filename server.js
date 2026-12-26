@@ -2701,7 +2701,7 @@ async function verifyAttendancePin(req, res, staffId, pin) {
   if (!staffId || !/^\d{6}$/.test(String(pin || ""))) {
     res.status(400).json({
       success: false,
-      message: "Please provide a valid staff ID and 6-digit PIN.",
+      message: "Please provide a valid account ID and 6-digit PIN.",
     });
     return null;
   }
@@ -2717,19 +2717,22 @@ async function verifyAttendancePin(req, res, staffId, pin) {
 
   const staff = await User.findOne({
     _id: staffId,
-    role: "staff",
+    role: { $in: ["staff", "admin"] },
     isActive: true,
   }).select("+attendancePinHash");
 
   if (!staff || !staff.attendancePinHash) {
     res.status(400).json({
       success: false,
-      message: "Staff account not found or attendance PIN has not been set.",
+      message: "Account not found or attendance PIN has not been set.",
     });
     return null;
   }
 
-  const pinMatches = await bcrypt.compare(String(pin), staff.attendancePinHash);
+  const pinMatches = await bcrypt.compare(
+    String(pin),
+    staff.attendancePinHash
+  );
 
   if (!pinMatches) {
     recordAttendancePinFailure(req, staffId);
@@ -2742,8 +2745,10 @@ async function verifyAttendancePin(req, res, staffId, pin) {
   }
 
   clearAttendancePinFailures(req, staffId);
+
   return staff;
 }
+
 
 // ------------------------------------------
 // PUBLIC: GET ACTIVE STAFF FOR ATTENDANCE
@@ -2752,7 +2757,7 @@ async function verifyAttendancePin(req, res, staffId, pin) {
 app.get("/api/attendance/staff", async (req, res) => {
   try {
     const staff = await User.find({
-      role: "staff",
+      role: { $in: ["staff", "admin"] },
       isActive: true,
     })
       .select("fullName")
@@ -2771,10 +2776,12 @@ app.get("/api/attendance/staff", async (req, res) => {
 
     res.status(500).json({
       success: false,
-      message: "Unable to load staff list.",
+      message: "Unable to load attendance list.",
     });
   }
 });
+
+
 
 // ------------------------------------------
 // PROTECTED: STAFF SET THEIR OWN PIN
@@ -2791,17 +2798,21 @@ app.post("/api/attendance/set-pin", authenticateJWT, async (req, res) => {
       });
     }
 
-    const staff = await User.findById(req.userId);
+    const user = await User.findById(req.userId);
 
-    if (!staff || staff.role !== "staff" || !staff.isActive) {
+    if (
+      !user ||
+      !["staff", "admin"].includes(user.role) ||
+      !user.isActive
+    ) {
       return res.status(403).json({
         success: false,
-        message: "Only active staff members can set an attendance PIN.",
+        message: "Only active staff members and administrators can set an attendance PIN.",
       });
     }
 
-    staff.attendancePinHash = await bcrypt.hash(String(pin), 10);
-    await staff.save();
+    user.attendancePinHash = await bcrypt.hash(String(pin), 10);
+    await user.save();
 
     res.status(200).json({
       success: true,
@@ -3044,8 +3055,8 @@ app.get(
           .lean(),
 
         User.countDocuments({
-          role: "staff",
-          isActive: true,
+        role: { $in: ["staff", "admin"] },
+        isActive: true,
         }),
       ]);
 
