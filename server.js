@@ -1830,14 +1830,16 @@ app.put(
 // ==========================================
 // ADMIN DASHBOARD STATISTICS
 // ==========================================
-
 app.get(
   "/api/admin/dashboard",
   authenticateJWT,
   requireAdmin,
   async (req, res) => {
     try {
-      // Get today's date in the Ghana timezone.
+      // Get the active business reporting period
+      const { start, end } = getBusinessReportingPeriod();
+
+      // Get today's date in Ghana timezone for check-ins and check-outs
       const timeZone = "Africa/Accra";
 
       const formatter = new Intl.DateTimeFormat("en-GB", {
@@ -1861,13 +1863,12 @@ app.get(
         );
       };
 
-      // Convert Ghana midnight into the corresponding UTC date.
+      // Convert Ghana midnight into the corresponding UTC date
       const ghanaMidnightToUTC = (year, month, day) => {
         const targetUTC = Date.UTC(year, month - 1, day);
 
         let result = targetUTC;
 
-        // Adjust for the timezone offset.
         for (let i = 0; i < 3; i++) {
           const parts = getDateParts(new Date(result));
 
@@ -1904,11 +1905,11 @@ app.get(
         tomorrowDate.getUTCDate(),
       );
 
-      // Only bookings created today.
-      const todayBookingFilter = {
+      // Bookings created during the active business reporting period
+      const reportingPeriodBookingFilter = {
         createdAt: {
-          $gte: startOfToday,
-          $lt: startOfTomorrow,
+          $gte: start,
+          $lt: end,
         },
       };
 
@@ -1922,10 +1923,10 @@ app.get(
         totalStaff,
         recentBookings,
       ] = await Promise.all([
-        // Today's bookings.
-        Booking.countDocuments(todayBookingFilter),
+        // Total bookings during the active reporting period
+        Booking.countDocuments(reportingPeriodBookingFilter),
 
-        // Actual payments received today.
+        // Actual payments received during the active reporting period
         Booking.aggregate([
           {
             $unwind: "$payments",
@@ -1933,8 +1934,8 @@ app.get(
           {
             $match: {
               "payments.paymentDate": {
-                $gte: startOfToday,
-                $lt: startOfTomorrow,
+                $gte: start,
+                $lt: end,
               },
             },
           },
@@ -1948,19 +1949,19 @@ app.get(
           },
         ]),
 
-        // Today's booked reservations.
+        // Booked reservations created during the active reporting period
         Booking.countDocuments({
-          ...todayBookingFilter,
+          ...reportingPeriodBookingFilter,
           status: "booked",
         }),
 
-        // Today's available reservations.
+        // Available reservations created during the active reporting period
         Booking.countDocuments({
-          ...todayBookingFilter,
+          ...reportingPeriodBookingFilter,
           status: "available",
         }),
 
-        // Guests scheduled to check in today.
+        // Guests scheduled to check in today
         Booking.countDocuments({
           arrivalDate: {
             $gte: startOfToday,
@@ -1969,7 +1970,7 @@ app.get(
           status: "booked",
         }),
 
-        // Guests scheduled to check out today.
+        // Guests scheduled to check out today
         Booking.countDocuments({
           departureDate: {
             $gte: startOfToday,
@@ -1978,12 +1979,12 @@ app.get(
           status: "booked",
         }),
 
-        // All registered staff.
+        // All registered staff
         User.countDocuments({
           role: "staff",
         }),
 
-        // Keep the latest five bookings.
+        // Keep the latest five bookings
         Booking.find()
           .sort({ _id: -1 })
           .limit(5)
@@ -1992,6 +1993,7 @@ app.get(
           )
           .lean(),
       ]);
+
       res.status(200).json({
         success: true,
         statistics: {
@@ -2016,32 +2018,6 @@ app.get(
   },
 );
 
-// ==========================================
-// GET ALL STAFF AND ADMIN ACCOUNTS
-// GET /api/admin/staff
-// ==========================================
-
-app.get("/api/admin/staff", authenticateJWT, requireAdmin, async (req, res) => {
-  try {
-    const users = await User.find()
-      .select("fullName email phone role profileImage createdAt isActive ")
-      .sort({ createdAt: -1 })
-      .lean();
-
-    return res.status(200).json({
-      success: true,
-      count: users.length,
-      users,
-    });
-  } catch (error) {
-    console.error("Load staff error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to load staff accounts.",
-    });
-  }
-});
 
 // ==========================================
 // ADMIN: UPDATE STAFF INFORMATION
