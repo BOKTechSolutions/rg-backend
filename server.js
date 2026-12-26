@@ -1436,289 +1436,148 @@ app.get(
 // ADMIN DETAILED TRANSACTIONS API
 // ========================================
 
+// ========================================
+// ADMIN DETAILED TRANSACTIONS API
+// ========================================
+
+// Returns { start, end } (end is exclusive), {} for "all", or null if invalid.
+function getReportRange(period, from, to) {
+  if (period === "all") return {};
+  if (period === "business") return getBusinessReportingPeriod();
+
+  // Ghana is UTC+0, so UTC dates are Ghana dates.
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const d = now.getUTCDate();
+  const utc = (year, month, day) => new Date(Date.UTC(year, month, day));
+
+  if (period === "today") return { start: utc(y, m, d), end: utc(y, m, d + 1) };
+
+  if (period === "week") {
+    const monday = d - ((now.getUTCDay() + 6) % 7);
+    return { start: utc(y, m, monday), end: utc(y, m, monday + 7) };
+  }
+
+  if (period === "month") return { start: utc(y, m, 1), end: utc(y, m + 1, 1) };
+  if (period === "year") return { start: utc(y, 0, 1), end: utc(y + 1, 0, 1) };
+
+  if (period === "custom") {
+    const parse = (value) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return null;
+      const date = new Date(`${value}T00:00:00Z`);
+      if (Number.isNaN(date.getTime())) return null;
+      return date.toISOString().slice(0, 10) === value ? date : null;
+    };
+
+    const start = parse(from);
+    const end = parse(to);
+    if (!start || !end || start > end) return null;
+
+    end.setUTCDate(end.getUTCDate() + 1);
+    return { start, end };
+  }
+
+  return null;
+}
+
 app.get(
-  "/api/admin/reports",
+  "/api/admin/transactions",
   authenticateJWT,
   requireAdmin,
   async (req, res) => {
     try {
-      const timeZone = "Africa/Accra";
       const { period = "month", from, to } = req.query;
+      const range = getReportRange(period, from, to);
 
-      // Convert a Ghana calendar date into its UTC equivalent.
-      const ghanaDateToUTC = (year, month, day) => {
-        const date = new Date(Date.UTC(year, month - 1, day));
-        return new Date(date.getTime());
-      };
-
-      const getGhanaDate = (date) => {
-        const parts = new Intl.DateTimeFormat("en-GB", {
-          timeZone,
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        }).formatToParts(date);
-
-        return Object.fromEntries(
-          parts
-            .filter((part) => part.type !== "literal")
-            .map((part) => [part.type, Number(part.value)]),
-        );
-      };
-
-      // Ghana uses UTC+0, so calendar boundaries are UTC boundaries.
-      const today = getGhanaDate(new Date());
-
-      let startDate = null;
-      let endDate = null;
-
-      const todayStart = ghanaDateToUTC(
-        today.year,
-        today.month,
-        today.day,
-      );
-
-      const addDays = (date, days) => {
-        const result = new Date(date);
-        result.setUTCDate(result.getUTCDate() + days);
-        return result;
-      };
-
-      // ========================================
-      // SELECT REPORTING PERIOD
-      // ========================================
-
-      if (period === "business") {
-        // Current Royal George business reporting period.
-        const businessPeriod = getBusinessReportingPeriod();
-
-        startDate = businessPeriod.start;
-        endDate = businessPeriod.end;
-
-      } else if (period === "today") {
-        startDate = todayStart;
-        endDate = addDays(todayStart, 1);
-
-      } else if (period === "week") {
-        const day = new Date(todayStart).getUTCDay();
-        const mondayOffset = day === 0 ? -6 : 1 - day;
-
-        startDate = addDays(todayStart, mondayOffset);
-        endDate = addDays(startDate, 7);
-
-      } else if (period === "month") {
-        startDate = new Date(
-          Date.UTC(today.year, today.month - 1, 1),
-        );
-
-        endDate = new Date(
-          Date.UTC(today.year, today.month, 1),
-        );
-
-      } else if (period === "year") {
-        startDate = new Date(
-          Date.UTC(today.year, 0, 1),
-        );
-
-        endDate = new Date(
-          Date.UTC(today.year + 1, 0, 1),
-        );
-
-      } else if (period === "custom") {
-        const validDate = (value) =>
-          /^\d{4}-\d{2}-\d{2}$/.test(value || "") &&
-          !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
-          new Date(`${value}T00:00:00Z`)
-            .toISOString()
-            .slice(0, 10) === value;
-
-        if (!validDate(from) || !validDate(to) || from > to) {
-          return res.status(400).json({
-            success: false,
-            message: "Please provide a valid custom date range.",
-          });
-        }
-
-        startDate = new Date(`${from}T00:00:00Z`);
-        endDate = addDays(
-          new Date(`${to}T00:00:00Z`),
-          1,
-        );
-
-      } else if (period !== "all") {
+      if (!range) {
         return res.status(400).json({
           success: false,
-          message: "Invalid report period.",
+          message: "Invalid report period or date range.",
         });
       }
 
-      // ========================================
-      // DATE FILTERS
-      // ========================================
+      const { start, end } = range;
+      const between = start ? { $gte: start, $lt: end } : null;
+      const createdFilter = between ? { createdAt: between } : {};
+      const saleFilter = { ...createdFilter, paymentStatus: "paid" };
 
-      const dateFilter = startDate
-        ? {
-            createdAt: {
-              $gte: startDate,
-              $lt: endDate,
-            },
-          }
-        : {};
+      const [bookings, foodSales, drinkSales, shopSales, expenses] =
+        await Promise.all([
+          Booking.find(between ? { "payments.paymentDate": between } : {})
+            .select("clientName roomBooked payments")
+            .populate("payments.recordedBy", "fullName")
+            .lean(),
+          FoodSale.find(saleFilter).populate("recordedBy", "fullName").lean(),
+          DrinkSale.find(saleFilter).populate("recordedBy", "fullName").lean(),
+          ShopSale.find(saleFilter).populate("recordedBy", "fullName").lean(),
+          Expense.find(createdFilter).populate("userId", "fullName").lean(),
+        ]);
 
-      const paymentDateFilter = startDate
-        ? {
-            $gte: startDate,
-            $lt: endDate,
-          }
-        : null;
-
-      // ========================================
-      // FETCH REPORT DATA
-      // ========================================
-
-      const [
-        bookingRevenueResult,
-        foodSales,
-        drinkSales,
-        shopSales,
-        expenses,
-        totalBookings,
-      ] = await Promise.all([
-        // Room revenue: individual payments received in the period.
-        Booking.aggregate([
-          { $unwind: "$payments" },
-
-          ...(paymentDateFilter
-            ? [
-                {
-                  $match: {
-                    "payments.paymentDate": paymentDateFilter,
-                  },
-                },
-              ]
-            : []),
-
-          {
-            $group: {
-              _id: null,
-              total: {
-                $sum: "$payments.amount",
-              },
-            },
-          },
-        ]),
-
-        // Paid food sales.
-        FoodSale.find({
-          ...dateFilter,
-          paymentStatus: "paid",
-        }).select("totalAmount"),
-
-        // Paid drink sales.
-        DrinkSale.find({
-          ...dateFilter,
-          paymentStatus: "paid",
-        }).select("totalAmount"),
-
-        // Paid shop sales.
-        ShopSale.find({
-          ...dateFilter,
-          paymentStatus: "paid",
-        }).select("totalAmount"),
-
-        // Expenses recorded during the period.
-        Expense.find(dateFilter).select("amount"),
-
-        // Booked reservations only.
-        Booking.countDocuments({
-          ...dateFilter,
-          status: "booked",
-        }),
-      ]);
-
-      // ========================================
-      // CALCULATE REVENUE
-      // ========================================
-
-      const bookingRevenue =
-        bookingRevenueResult[0]?.total || 0;
-
-      const foodRevenue = foodSales.reduce(
-        (sum, sale) =>
-          sum + (Number(sale.totalAmount) || 0),
-        0,
+      // A booking can have several payments; keep only those in range.
+      const roomPayments = bookings.flatMap((booking) =>
+        (booking.payments || [])
+          .filter(
+            (p) => !start || (p.paymentDate >= start && p.paymentDate < end),
+          )
+          .map((p) => ({
+            date: p.paymentDate,
+            type: "income",
+            category: "Room",
+            description: `${booking.clientName} (${booking.roomBooked || "Room"})`,
+            quantity: 1,
+            amount: p.amount,
+            paymentMethod: p.paymentMethod,
+            recordedBy: p.recordedBy?.fullName || "Unknown",
+          })),
       );
 
-      const drinkRevenue = drinkSales.reduce(
-        (sum, sale) =>
-          sum + (Number(sale.totalAmount) || 0),
-        0,
-      );
+      const mapSales = (sales, category, nameField) =>
+        sales.map((s) => ({
+          date: s.createdAt,
+          type: "income",
+          category,
+          description: s[nameField],
+          quantity: s.quantity,
+          amount: s.totalAmount,
+          paymentMethod: s.paymentMethod,
+          recordedBy: s.recordedBy?.fullName || "Unknown",
+        }));
 
-      const shopRevenue = shopSales.reduce(
-        (sum, sale) =>
-          sum + (Number(sale.totalAmount) || 0),
-        0,
-      );
+      const expenseRows = expenses.map((e) => ({
+        date: e.createdAt,
+        type: "expense",
+        category: e.category,
+        description: e.name,
+        quantity: 1,
+        amount: e.amount,
+        paymentMethod: e.paymentMethod,
+        recordedBy: e.userId?.fullName || "Unknown",
+      }));
 
-      const totalRevenue =
-        bookingRevenue +
-        foodRevenue +
-        drinkRevenue +
-        shopRevenue;
+      const transactions = [
+        ...roomPayments,
+        ...mapSales(foodSales, "Food", "foodName"),
+        ...mapSales(drinkSales, "Drink", "drinkName"),
+        ...mapSales(shopSales, "Shop", "itemName"),
+        ...expenseRows,
+      ].sort((a, b) => new Date(b.date) - new Date(a.date));
 
-      // ========================================
-      // CALCULATE EXPENSES AND PROFIT
-      // ========================================
-
-      const totalExpenses = expenses.reduce(
-        (sum, expense) =>
-          sum + (Number(expense.amount) || 0),
-        0,
-      );
-
-      const netProfit = totalRevenue - totalExpenses;
-
-      // ========================================
-      // SEND REPORT RESPONSE
-      // ========================================
-
-      res.status(200).json({
+      res.json({
         success: true,
         period,
-
-        statistics: {
-          totalRevenue,
-          totalExpenses,
-          netProfit,
-          totalBookings,
-        },
-
-        revenueBreakdown: {
-          bookingRevenue,
-          foodRevenue,
-          drinkRevenue,
-          shopRevenue,
-        },
-
-        financialOverview: {
-          revenue: totalRevenue,
-          expenses: totalExpenses,
-          profit: netProfit,
-        },
+        count: transactions.length,
+        transactions,
       });
-
     } catch (error) {
-      console.error("Reports API error:", error);
-
+      console.error("Transactions API error:", error);
       res.status(500).json({
         success: false,
-        message: "Failed to generate reports.",
+        message: "Failed to load transactions.",
       });
     }
   },
 );
-
 
 
 // ==========================================
