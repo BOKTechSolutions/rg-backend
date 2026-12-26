@@ -614,6 +614,51 @@ app.post("/api/shop-sales", authenticateJWT, async (req, res) => {
   }
 });
 
+
+
+// ========================================
+// GET ALL STAFF ACCOUNTS
+// ========================================
+
+app.get(
+  "/api/admin/staff",
+  authenticateJWT,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const staff = await User.find()
+        .select("-password")
+        .sort({ createdAt: -1 });
+
+      const totalStaff = staff.length;
+
+      const administrators = staff.filter(
+        (user) => user.role === "admin"
+      ).length;
+
+      const staffAccounts = staff.filter(
+        (user) => user.role === "staff"
+      ).length;
+
+      res.status(200).json({
+        success: true,
+        totalStaff,
+        administrators,
+        staffAccounts,
+        staff,
+      });
+
+    } catch (error) {
+      console.error("Get staff accounts error:", error);
+
+      res.status(500).json({
+        success: false,
+        message: "Failed to load staff accounts.",
+      });
+    }
+  }
+);
+
 // ==========================================
 // ADMIN FOOD REVENUE SUMMARY
 // =====
