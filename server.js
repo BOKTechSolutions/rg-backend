@@ -34,6 +34,45 @@ const bcrypt = require("bcryptjs");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+
+
+// ========================================
+// ROYAL GEORGE BUSINESS REPORTING PERIOD
+// ========================================
+
+function getBusinessReportingPeriod() {
+  const now = new Date();
+
+  // Ghana uses UTC+0.
+  // Initial reporting period begins 26 December 2026 at 12:00 PM.
+  const anchor = Date.UTC(2026, 11, 26, 12, 0, 0);
+
+  const firstPeriodDuration = (23.5 * 60 * 60 * 1000);
+  const fullCycleDuration = (48 * 60 * 60 * 1000);
+
+  // Each pair of reporting periods totals 48 hours.
+  const elapsed = now.getTime() - anchor;
+
+  const cycleNumber = Math.floor(elapsed / fullCycleDuration);
+
+  const cycleStart = anchor + cycleNumber * fullCycleDuration;
+
+  const firstPeriodEnd = cycleStart + firstPeriodDuration;
+  const secondPeriodEnd = cycleStart + fullCycleDuration;
+
+  if (now.getTime() < firstPeriodEnd) {
+    return {
+      start: new Date(cycleStart),
+      end: new Date(firstPeriodEnd),
+    };
+  }
+
+  return {
+    start: new Date(firstPeriodEnd),
+    end: new Date(secondPeriodEnd),
+  };
+}
+
 // ==========================================
 // MIDDLEWARE
 // ==========================================
@@ -698,24 +737,22 @@ app.get(
 );
 
 
+
 app.get(
   "/api/admin/food-revenue",
   authenticateJWT,
   requireAdmin,
   async (req, res) => {
     try {
-      // Calculate the rolling last 24 hours
-      const now = new Date();
-      const twentyFourHoursAgo = new Date(
-        now.getTime() - 24 * 60 * 60 * 1000
-      );
+      // Get the current business reporting period
+      const { start, end } = getBusinessReportingPeriod();
 
-      // Get paid food sales recorded within the last 24 hours
+      // Get paid food sales within the current reporting period
       const sales = await FoodSale.find({
         paymentStatus: "paid",
         createdAt: {
-          $gte: twentyFourHoursAgo,
-          $lte: now,
+          $gte: start,
+          $lt: end,
         },
       });
 
@@ -731,14 +768,14 @@ app.get(
         0
       );
 
-      // Find best-selling food within the last 24 hours
+      // Find best-selling food within the current reporting period
       const bestSelling = await FoodSale.aggregate([
         {
           $match: {
             paymentStatus: "paid",
             createdAt: {
-              $gte: twentyFourHoursAgo,
-              $lte: now,
+              $gte: start,
+              $lt: end,
             },
           },
         },
@@ -770,6 +807,7 @@ app.get(
     }
   }
 );
+
 
 // ADMIN - GET DRINK SALES HISTORY
 app.get(
@@ -1007,24 +1045,22 @@ app.get(
 
 
 // ADMIN - GET DRINK REVENUE (LAST 24 HOURS)
+
 app.get(
   "/api/admin/drink-revenue",
   authenticateJWT,
   requireAdmin,
   async (req, res) => {
     try {
-      // Calculate the rolling last 24 hours
-      const now = new Date();
-      const twentyFourHoursAgo = new Date(
-        now.getTime() - 24 * 60 * 60 * 1000
-      );
+      // Get the current business reporting period
+      const { start, end } = getBusinessReportingPeriod();
 
-      // Get paid drink sales recorded within the last 24 hours
+      // Get paid drink sales within the current reporting period
       const sales = await DrinkSale.find({
         paymentStatus: "paid",
         createdAt: {
-          $gte: twentyFourHoursAgo,
-          $lte: now,
+          $gte: start,
+          $lt: end,
         },
       });
 
@@ -1040,14 +1076,14 @@ app.get(
         0
       );
 
-      // Find best-selling drink within the last 24 hours
+      // Find best-selling drink within the current reporting period
       const bestSelling = await DrinkSale.aggregate([
         {
           $match: {
             paymentStatus: "paid",
             createdAt: {
-              $gte: twentyFourHoursAgo,
-              $lte: now,
+              $gte: start,
+              $lt: end,
             },
           },
         },
@@ -1087,9 +1123,16 @@ app.get(
   requireAdmin,
   async (req, res) => {
     try {
-      // Get all paid shop sales
+      // Get the current business reporting period
+      const { start, end } = getBusinessReportingPeriod();
+
+      // Get paid shop sales within the active reporting period
       const sales = await ShopSale.find({
         paymentStatus: "paid",
+        createdAt: {
+          $gte: start,
+          $lt: end,
+        },
       });
 
       // Calculate total revenue
@@ -1104,9 +1147,17 @@ app.get(
         0,
       );
 
-      // Find best-selling shop item
+      // Find best-selling shop item within the active reporting period
       const bestSelling = await ShopSale.aggregate([
-        { $match: { paymentStatus: "paid" } },
+        {
+          $match: {
+            paymentStatus: "paid",
+            createdAt: {
+              $gte: start,
+              $lt: end,
+            },
+          },
+        },
         {
           $group: {
             _id: "$itemName",
