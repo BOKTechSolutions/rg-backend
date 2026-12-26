@@ -34,8 +34,6 @@ const bcrypt = require("bcryptjs");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-
-
 // ========================================
 // ROYAL GEORGE BUSINESS REPORTING PERIOD
 // ========================================
@@ -47,8 +45,8 @@ function getBusinessReportingPeriod() {
   // Initial reporting period begins 26 December 2026 at 12:00 PM.
   const anchor = Date.UTC(2026, 11, 26, 12, 0, 0);
 
-  const firstPeriodDuration = (23.5 * 60 * 60 * 1000);
-  const fullCycleDuration = (48 * 60 * 60 * 1000);
+  const firstPeriodDuration = 23.5 * 60 * 60 * 1000;
+  const fullCycleDuration = 48 * 60 * 60 * 1000;
 
   // Each pair of reporting periods totals 48 hours.
   const elapsed = now.getTime() - anchor;
@@ -618,44 +616,32 @@ app.post("/api/shop-sales", authenticateJWT, async (req, res) => {
 // GET ALL STAFF ACCOUNTS
 // ========================================
 
-app.get(
-  "/api/admin/staff",
-  authenticateJWT,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const staff = await User.find()
-        .select("-password")
-        .sort({ createdAt: -1 });
+app.get("/api/admin/staff", authenticateJWT, requireAdmin, async (req, res) => {
+  try {
+    const staff = await User.find().select("-password").sort({ createdAt: -1 });
 
-      const totalStaff = staff.length;
+    const totalStaff = staff.length;
 
-      const administrators = staff.filter(
-        (user) => user.role === "admin"
-      ).length;
+    const administrators = staff.filter((user) => user.role === "admin").length;
 
-      const staffAccounts = staff.filter(
-        (user) => user.role === "staff"
-      ).length;
+    const staffAccounts = staff.filter((user) => user.role === "staff").length;
 
-      res.status(200).json({
-        success: true,
-        totalStaff,
-        administrators,
-        staffAccounts,
-        staff,
-      });
+    res.status(200).json({
+      success: true,
+      totalStaff,
+      administrators,
+      staffAccounts,
+      staff,
+    });
+  } catch (error) {
+    console.error("Get staff accounts error:", error);
 
-    } catch (error) {
-      console.error("Get staff accounts error:", error);
-
-      res.status(500).json({
-        success: false,
-        message: "Failed to load staff accounts.",
-      });
-    }
+    res.status(500).json({
+      success: false,
+      message: "Failed to load staff accounts.",
+    });
   }
-);
+});
 
 // ==========================================
 // ADMIN FOOD REVENUE SUMMARY
@@ -779,8 +765,6 @@ app.get(
   },
 );
 
-
-
 app.get(
   "/api/admin/food-revenue",
   authenticateJWT,
@@ -802,13 +786,13 @@ app.get(
       // Calculate total revenue
       const totalRevenue = sales.reduce(
         (total, sale) => total + sale.totalAmount,
-        0
+        0,
       );
 
       // Calculate total quantity sold
       const totalItemsSold = sales.reduce(
         (total, sale) => total + sale.quantity,
-        0
+        0,
       );
 
       // Find best-selling food within the current reporting period
@@ -848,9 +832,8 @@ app.get(
         message: "Failed to load food revenue.",
       });
     }
-  }
+  },
 );
-
 
 // ADMIN - GET DRINK SALES HISTORY
 app.get(
@@ -1086,7 +1069,6 @@ app.get(
   },
 );
 
-
 // ADMIN - GET DRINK REVENUE (LAST 24 HOURS)
 
 app.get(
@@ -1110,13 +1092,13 @@ app.get(
       // Calculate total revenue
       const totalRevenue = sales.reduce(
         (total, sale) => total + sale.totalAmount,
-        0
+        0,
       );
 
       // Calculate total quantity sold
       const totalItemsSold = sales.reduce(
         (total, sale) => total + sale.quantity,
-        0
+        0,
       );
 
       // Find best-selling drink within the current reporting period
@@ -1156,7 +1138,7 @@ app.get(
         message: "Failed to load drink revenue.",
       });
     }
-  }
+  },
 );
 
 // ADMIN - GET SHOP REVENUE
@@ -1578,7 +1560,6 @@ app.get(
     }
   },
 );
-
 
 // ==========================================
 // DRINK ROUTES
@@ -2005,7 +1986,6 @@ app.get(
   },
 );
 
-
 // ==========================================
 // ADMIN: UPDATE STAFF INFORMATION
 // PUT /api/admin/staff/:id
@@ -2207,7 +2187,10 @@ app.get(
       const status = req.query.status || "all";
 
       // 3. Build MongoDB filter
-      const filter = {};
+      // Show active bookings only (including older records not yet archived)
+      const filter = {
+        isArchived: { $ne: true },
+      };
 
       if (status !== "all") {
         if (!["booked", "available"].includes(status)) {
@@ -2782,10 +2765,7 @@ async function verifyAttendancePin(req, res, staffId, pin) {
     return null;
   }
 
-  const pinMatches = await bcrypt.compare(
-    String(pin),
-    staff.attendancePinHash
-  );
+  const pinMatches = await bcrypt.compare(String(pin), staff.attendancePinHash);
 
   if (!pinMatches) {
     recordAttendancePinFailure(req, staffId);
@@ -2801,7 +2781,6 @@ async function verifyAttendancePin(req, res, staffId, pin) {
 
   return staff;
 }
-
 
 // ------------------------------------------
 // PUBLIC: GET ACTIVE STAFF FOR ATTENDANCE
@@ -2834,8 +2813,6 @@ app.get("/api/attendance/staff", async (req, res) => {
   }
 });
 
-
-
 // ------------------------------------------
 // PROTECTED: STAFF SET THEIR OWN PIN
 // ------------------------------------------
@@ -2853,14 +2830,11 @@ app.post("/api/attendance/set-pin", authenticateJWT, async (req, res) => {
 
     const user = await User.findById(req.userId);
 
-    if (
-      !user ||
-      !["staff", "admin"].includes(user.role) ||
-      !user.isActive
-    ) {
+    if (!user || !["staff", "admin"].includes(user.role) || !user.isActive) {
       return res.status(403).json({
         success: false,
-        message: "Only active staff members and administrators can set an attendance PIN.",
+        message:
+          "Only active staff members and administrators can set an attendance PIN.",
       });
     }
 
@@ -3108,8 +3082,8 @@ app.get(
           .lean(),
 
         User.countDocuments({
-        role: { $in: ["staff", "admin"] },
-        isActive: true,
+          role: { $in: ["staff", "admin"] },
+          isActive: true,
         }),
       ]);
 
@@ -3346,8 +3320,6 @@ app.post("/api/attendance/my-history", async (req, res) => {
   }
 });
 
-
-
 // ==========================================
 // ADMIN SETTINGS
 // GET AND UPDATE GUESTHOUSE SETTINGS
@@ -3362,7 +3334,7 @@ const getOrCreateSettings = async () => {
       upsert: true,
       setDefaultsOnInsert: true,
       runValidators: true,
-    }
+    },
   );
 };
 
@@ -3387,7 +3359,7 @@ app.get(
         message: "Unable to load system settings.",
       });
     }
-  }
+  },
 );
 
 // UPDATE SETTINGS
@@ -3452,8 +3424,7 @@ app.put(
       for (const field of textFields) {
         if (
           updates[field] !== undefined &&
-          (typeof updates[field] !== "string" ||
-            updates[field].length > 500)
+          (typeof updates[field] !== "string" || updates[field].length > 500)
         ) {
           return res.status(400).json({
             success: false,
@@ -3486,11 +3457,7 @@ app.put(
       if (updates.gracePeriodMinutes !== undefined) {
         const grace = Number(updates.gracePeriodMinutes);
 
-        if (
-          !Number.isInteger(grace) ||
-          grace < 0 ||
-          grace > 180
-        ) {
+        if (!Number.isInteger(grace) || grace < 0 || grace > 180) {
           return res.status(400).json({
             success: false,
             message: "Grace period must be between 0 and 180 minutes.",
@@ -3514,9 +3481,7 @@ app.put(
       // Validate date format
       if (
         updates.dateFormat !== undefined &&
-        !["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].includes(
-          updates.dateFormat
-        )
+        !["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].includes(updates.dateFormat)
       ) {
         return res.status(400).json({
           success: false,
@@ -3546,7 +3511,7 @@ app.put(
           upsert: true,
           setDefaultsOnInsert: true,
           runValidators: true,
-        }
+        },
       );
 
       return res.status(200).json({
@@ -3562,7 +3527,7 @@ app.put(
         message: "Unable to update system settings.",
       });
     }
-  }
+  },
 );
 
 // ==========================================
