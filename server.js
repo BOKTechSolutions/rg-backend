@@ -697,32 +697,51 @@ app.get(
   },
 );
 
+
 app.get(
   "/api/admin/food-revenue",
   authenticateJWT,
   requireAdmin,
   async (req, res) => {
     try {
-      // Get all paid food sales
+      // Calculate the rolling last 24 hours
+      const now = new Date();
+      const twentyFourHoursAgo = new Date(
+        now.getTime() - 24 * 60 * 60 * 1000
+      );
+
+      // Get paid food sales recorded within the last 24 hours
       const sales = await FoodSale.find({
         paymentStatus: "paid",
+        createdAt: {
+          $gte: twentyFourHoursAgo,
+          $lte: now,
+        },
       });
 
       // Calculate total revenue
       const totalRevenue = sales.reduce(
         (total, sale) => total + sale.totalAmount,
-        0,
+        0
       );
 
       // Calculate total quantity sold
       const totalItemsSold = sales.reduce(
         (total, sale) => total + sale.quantity,
-        0,
+        0
       );
 
-      // Find best-selling food
+      // Find best-selling food within the last 24 hours
       const bestSelling = await FoodSale.aggregate([
-        { $match: { paymentStatus: "paid" } },
+        {
+          $match: {
+            paymentStatus: "paid",
+            createdAt: {
+              $gte: twentyFourHoursAgo,
+              $lte: now,
+            },
+          },
+        },
         {
           $group: {
             _id: "$foodName",
@@ -749,7 +768,7 @@ app.get(
         message: "Failed to load food revenue.",
       });
     }
-  },
+  }
 );
 
 // ADMIN - GET DRINK SALES HISTORY
