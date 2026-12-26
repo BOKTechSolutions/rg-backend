@@ -614,8 +614,6 @@ app.post("/api/shop-sales", authenticateJWT, async (req, res) => {
   }
 });
 
-
-
 // ========================================
 // GET ALL STAFF ACCOUNTS
 // ========================================
