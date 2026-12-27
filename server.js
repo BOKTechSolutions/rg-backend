@@ -1216,6 +1216,7 @@ app.get(
 // ADMIN REPORTS & ANALYTICS
 // ==========================================
 
+
 app.get(
   "/api/admin/reports",
   authenticateJWT,
@@ -1252,7 +1253,11 @@ app.get(
       let startDate = null;
       let endDate = null;
 
-      const todayStart = ghanaDateToUTC(today.year, today.month, today.day);
+      const todayStart = ghanaDateToUTC(
+        today.year,
+        today.month,
+        today.day
+      );
 
       const addDays = (date, days) => {
         const result = new Date(date);
@@ -1260,26 +1265,48 @@ app.get(
         return result;
       };
 
+      // =========================================
+      // REPORT PERIOD SELECTION
+      // =========================================
+
       if (period === "today") {
         startDate = todayStart;
         endDate = addDays(todayStart, 1);
+
       } else if (period === "week") {
         const day = new Date(todayStart).getUTCDay();
         const mondayOffset = day === 0 ? -6 : 1 - day;
 
         startDate = addDays(todayStart, mondayOffset);
         endDate = addDays(startDate, 7);
+
       } else if (period === "month") {
-        startDate = new Date(Date.UTC(today.year, today.month - 1, 1));
-        endDate = new Date(Date.UTC(today.year, today.month, 1));
+        startDate = new Date(
+          Date.UTC(today.year, today.month - 1, 1)
+        );
+
+        endDate = new Date(
+          Date.UTC(today.year, today.month, 1)
+        );
+
       } else if (period === "year") {
-        startDate = new Date(Date.UTC(today.year, 0, 1));
-        endDate = new Date(Date.UTC(today.year + 1, 0, 1));
+        startDate = new Date(
+          Date.UTC(today.year, 0, 1)
+        );
+
+        endDate = new Date(
+          Date.UTC(today.year + 1, 0, 1)
+        );
+
       } else if (period === "custom") {
         const validDate = (value) =>
           /^\d{4}-\d{2}-\d{2}$/.test(value || "") &&
-          !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
-          new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+          !Number.isNaN(
+            Date.parse(`${value}T00:00:00Z`)
+          ) &&
+          new Date(`${value}T00:00:00Z`)
+            .toISOString()
+            .slice(0, 10) === value;
 
         if (!validDate(from) || !validDate(to) || from > to) {
           return res.status(400).json({
@@ -1289,7 +1316,20 @@ app.get(
         }
 
         startDate = new Date(`${from}T00:00:00Z`);
-        endDate = addDays(new Date(`${to}T00:00:00Z`), 1);
+
+        endDate = addDays(
+          new Date(`${to}T00:00:00Z`),
+          1
+        );
+
+      } else if (period === "business") {
+
+        // Use the guesthouse's custom business reporting cycle.
+        const businessPeriod = getBusinessReportingPeriod();
+
+        startDate = businessPeriod.start;
+        endDate = businessPeriod.end;
+
       } else if (period !== "all") {
         return res.status(400).json({
           success: false,
@@ -1297,13 +1337,29 @@ app.get(
         });
       }
 
+      // =========================================
+      // DATE FILTERS
+      // =========================================
+
       const dateFilter = startDate
-        ? { createdAt: { $gte: startDate, $lt: endDate } }
+        ? {
+            createdAt: {
+              $gte: startDate,
+              $lt: endDate,
+            },
+          }
         : {};
 
       const paymentDateFilter = startDate
-        ? { $gte: startDate, $lt: endDate }
+        ? {
+            $gte: startDate,
+            $lt: endDate,
+          }
         : null;
+
+      // =========================================
+      // FETCH REPORT DATA
+      // =========================================
 
       const [
         bookingRevenueResult,
@@ -1313,16 +1369,27 @@ app.get(
         expenses,
         totalBookings,
       ] = await Promise.all([
+
         // Room revenue: individual payments received in the period.
         Booking.aggregate([
           { $unwind: "$payments" },
+
           ...(paymentDateFilter
-            ? [{ $match: { "payments.paymentDate": paymentDateFilter } }]
+            ? [
+                {
+                  $match: {
+                    "payments.paymentDate": paymentDateFilter,
+                  },
+                },
+              ]
             : []),
+
           {
             $group: {
               _id: null,
-              total: { $sum: "$payments.amount" },
+              total: {
+                $sum: "$payments.amount",
+              },
             },
           },
         ]),
@@ -1355,54 +1422,78 @@ app.get(
         }),
       ]);
 
-      const bookingRevenue = bookingRevenueResult[0]?.total || 0;
+      // =========================================
+      // CALCULATE REVENUE
+      // =========================================
+
+      const bookingRevenue =
+        bookingRevenueResult[0]?.total || 0;
 
       const foodRevenue = foodSales.reduce(
-        (sum, sale) => sum + (Number(sale.totalAmount) || 0),
-        0,
+        (sum, sale) =>
+          sum + (Number(sale.totalAmount) || 0),
+        0
       );
 
       const drinkRevenue = drinkSales.reduce(
-        (sum, sale) => sum + (Number(sale.totalAmount) || 0),
-        0,
+        (sum, sale) =>
+          sum + (Number(sale.totalAmount) || 0),
+        0
       );
 
       const shopRevenue = shopSales.reduce(
-        (sum, sale) => sum + (Number(sale.totalAmount) || 0),
-        0,
+        (sum, sale) =>
+          sum + (Number(sale.totalAmount) || 0),
+        0
       );
 
+      // =========================================
+      // FINANCIAL SUMMARY
+      // =========================================
+
       const totalRevenue =
-        bookingRevenue + foodRevenue + drinkRevenue + shopRevenue;
+        bookingRevenue +
+        foodRevenue +
+        drinkRevenue +
+        shopRevenue;
 
       const totalExpenses = expenses.reduce(
-        (sum, expense) => sum + (Number(expense.amount) || 0),
-        0,
+        (sum, expense) =>
+          sum + (Number(expense.amount) || 0),
+        0
       );
 
       const netProfit = totalRevenue - totalExpenses;
 
+      // =========================================
+      // SEND REPORT RESPONSE
+      // =========================================
+
       res.status(200).json({
         success: true,
         period,
+
         statistics: {
           totalRevenue,
           totalExpenses,
           netProfit,
           totalBookings,
         },
+
         revenueBreakdown: {
           bookingRevenue,
           foodRevenue,
           drinkRevenue,
           shopRevenue,
         },
+
         financialOverview: {
           revenue: totalRevenue,
           expenses: totalExpenses,
           profit: netProfit,
         },
       });
+
     } catch (error) {
       console.error("Reports API error:", error);
 
@@ -1411,8 +1502,9 @@ app.get(
         message: "Failed to generate reports.",
       });
     }
-  },
+  }
 );
+
 
 // ========================================
 // ADMIN DETAILED TRANSACTIONS API
