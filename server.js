@@ -2169,6 +2169,7 @@ app.patch(
 // WITH SERVER-SIDE PAGINATION
 // ==========================================
 
+
 app.get(
   "/api/admin/bookings",
   authenticateJWT,
@@ -2186,6 +2187,8 @@ app.get(
       const search = (req.query.search || "").trim();
       const status = req.query.status || "all";
 
+      // 3. Build MongoDB filter
+      const filter = {};
 
       if (status !== "all") {
         if (!["booked", "available"].includes(status)) {
@@ -2252,6 +2255,7 @@ app.get(
     }
   },
 );
+
 
 // ==========================================
 // UPDATE BOOKING - ADMIN ONLY
